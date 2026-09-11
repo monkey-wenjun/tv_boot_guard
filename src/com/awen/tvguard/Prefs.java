@@ -24,6 +24,15 @@ final class Prefs {
         prefs(context).edit().putString(Config.KEY_STATUS, status).apply();
     }
 
+    /** 本次开机的标识, 用来判断开机广播/持久化任务是不是已经处理过了。 */
+    static long bootSession(Context context) {
+        return prefs(context).getLong(Config.KEY_BOOT_SESSION, 0L);
+    }
+
+    static void setBootSession(Context context, long bootSession) {
+        prefs(context).edit().putLong(Config.KEY_BOOT_SESSION, bootSession).apply();
+    }
+
     private static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences(Config.PREFS_NAME, Context.MODE_PRIVATE);
     }

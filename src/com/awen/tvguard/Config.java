@@ -23,6 +23,7 @@ final class Config {
     static final String PREFS_NAME = "tv_guard";
     static final String KEY_LIMIT_MINUTES = "limit_minutes";
     static final String KEY_STATUS = "status";
+    static final String KEY_BOOT_SESSION = "boot_session";
 
     static final int DEFAULT_LIMIT_MINUTES = 15;
 

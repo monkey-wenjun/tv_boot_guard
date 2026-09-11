@@ -11,7 +11,6 @@ public class BootReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         String action = intent == null ? "null" : intent.getAction();
         Log.i(Config.TAG, "收到开机广播: " + action);
-        GuardService.start(context);
-        BilibiliLauncher.launchDelayed(context);
+        BootStartup.handle(context);
     }
 }
