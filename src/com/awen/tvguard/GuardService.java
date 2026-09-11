@@ -1,0 +1,230 @@
+package com.awen.tvguard;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.util.Log;
+
+/**
+ * 常驻前台服务: 电视处于唤醒态时累计开机时长, 到达阈值后逐级尝试关机。
+ *
+ * 计时只累计电视真正亮屏的时间 —— 一旦进入待机就复位, 下次唤醒重新计满阈值。
+ * 进程若在待机时被挂起, tick 会出现超长间隔, 同样按"刚唤醒"处理, 避免把
+ * 待机时间算进去。
+ */
+public class GuardService extends Service {
+    static final String EXTRA_RESET_TIMER = "reset_timer";
+    static final String EXTRA_SHUTDOWN_NOW = "shutdown_now";
+
+    private static final int NOTIFICATION_ID = 1001;
+    private static final String CHANNEL_ID = "tv_guard";
+    /** 每次关机尝试之间的间隔, 留给系统响应时间 */
+    private static final long SHUTDOWN_RETRY_MS = 10000L;
+    private static final int MAX_SHUTDOWN_ATTEMPTS = 3;
+    /** 单次 tick 允许计入的最大时长, 超过说明进程被挂起过 */
+    private static final long MAX_TICK_GAP_MS = Config.TICK_INTERVAL_MS * 3;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            checkTimer();
+            handler.postDelayed(this, Config.TICK_INTERVAL_MS);
+        }
+    };
+
+    private long awakeMs = 0;
+    private long lastTickAt = 0;
+    private boolean shuttingDown = false;
+
+    public static void start(Context context) {
+        startService(context, new Intent(context, GuardService.class));
+    }
+
+    /** 给界面按钮用的指令入口。 */
+    static void sendCommand(Context context, String extraKey) {
+        startService(context, new Intent(context, GuardService.class).putExtra(extraKey, true));
+    }
+
+    private static void startService(Context context, Intent intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent);
+        } else {
+            context.startService(intent);
+        }
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        createNotificationChannel();
+        startForeground(NOTIFICATION_ID, buildNotification("正在启动"));
+        lastTickAt = SystemClock.elapsedRealtime();
+        handler.post(tick);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null) {
+            if (intent.getBooleanExtra(EXTRA_RESET_TIMER, false)) {
+                resetTimer("手动重新计时");
+            }
+            if (intent.getBooleanExtra(EXTRA_SHUTDOWN_NOW, false)) {
+                beginShutdown();
+            }
+        }
+        return START_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    private void checkTimer() {
+        long now = SystemClock.elapsedRealtime();
+        long delta = now - lastTickAt;
+        lastTickAt = now;
+
+        if (shuttingDown) {
+            return;
+        }
+        if (!isInteractive()) {
+            resetTimer("电视待机, 计时复位");
+            return;
+        }
+        if (delta > MAX_TICK_GAP_MS) {
+            resetTimer("进程被挂起后恢复, 重新计时");
+            return;
+        }
+
+        if (awakeMs == 0) {
+            Log.i(Config.TAG, "开始计时, 阈值 " + Prefs.limitMinutes(this) + " 分钟");
+        }
+        awakeMs += delta;
+        long limitMs = Prefs.limitMinutes(this) * 60_000L;
+        publishStatus(awakeMs, limitMs);
+        if (awakeMs >= limitMs) {
+            Log.i(Config.TAG, "已开机 " + awakeMs / 60_000 + " 分钟, 达到阈值, 执行关机");
+            beginShutdown();
+        }
+    }
+
+    private void resetTimer(String reason) {
+        if (awakeMs != 0) {
+            Log.i(Config.TAG, reason);
+        }
+        awakeMs = 0;
+    }
+
+    private void beginShutdown() {
+        if (shuttingDown) {
+            return;
+        }
+        shuttingDown = true;
+        attemptShutdown(1);
+    }
+
+    private void attemptShutdown(final int attempt) {
+        Log.i(Config.TAG, "关机尝试 " + attempt + "/" + MAX_SHUTDOWN_ATTEMPTS);
+        applyShutdownMethod(attempt);
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!isInteractive()) {
+                    Log.i(Config.TAG, "电视已关闭, 关机成功 (第 " + attempt + " 次尝试)");
+                    publishStatus("已关机, 等待下次开机");
+                    return;
+                }
+                if (attempt >= MAX_SHUTDOWN_ATTEMPTS) {
+                    Log.w(Config.TAG, "三种方式都没能关掉电视, 稍后重新计时");
+                    awakeMs = 0;
+                    shuttingDown = false;
+                    return;
+                }
+                attemptShutdown(attempt + 1);
+            }
+        }, SHUTDOWN_RETRY_MS);
+    }
+
+    private void applyShutdownMethod(int attempt) {
+        switch (attempt) {
+            case 1:
+                Shutdowner.sendVidaaShutdownBroadcast(this);
+                break;
+            case 2:
+                Shutdowner.startHisenseScreenOff(this);
+                break;
+            default:
+                Shutdowner.execSystemCommands();
+                break;
+        }
+    }
+
+    private void publishStatus(long awakeMs, long limitMs) {
+        String text = "已开机 " + formatDuration(awakeMs) + " / 阈值 " + formatDuration(limitMs);
+        Prefs.setStatus(this, text);
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) {
+            manager.notify(NOTIFICATION_ID, buildNotification(text));
+        }
+    }
+
+    private void publishStatus(String text) {
+        Prefs.setStatus(this, text);
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) {
+            manager.notify(NOTIFICATION_ID, buildNotification(text));
+        }
+    }
+
+    private static String formatDuration(long millis) {
+        long totalSeconds = millis / 1000;
+        return String.format(java.util.Locale.getDefault(), "%d分%02d秒",
+                totalSeconds / 60, totalSeconds % 60);
+    }
+
+    private boolean isInteractive() {
+        PowerManager powerManager = getSystemService(PowerManager.class);
+        return powerManager != null && powerManager.isInteractive();
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return;
+        }
+        NotificationChannel channel = new NotificationChannel(
+                CHANNEL_ID, "电视看护", NotificationManager.IMPORTANCE_LOW);
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) {
+            manager.createNotificationChannel(channel);
+        }
+    }
+
+    private Notification buildNotification(String text) {
+        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new Notification.Builder(this, CHANNEL_ID)
+                : new Notification.Builder(this);
+        return builder
+                .setContentTitle("电视看护")
+                .setContentText(text)
+                .setSmallIcon(android.R.drawable.ic_lock_power_off)
+                .setOngoing(true)
+                .build();
+    }
+}
