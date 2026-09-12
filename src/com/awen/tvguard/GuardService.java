@@ -237,8 +237,13 @@ public class GuardService extends Service {
                 resetTimer("在认字, 暂停计时");
             }
             publishStatus("正在认字: " + StudyWords.today(this));
-            // 家长可能在孩子正看着的时候换了字, 那就把认字页顶到前面来
-            if (ForegroundApp.isForeground(this, Config.BILIBILI_PACKAGE)) {
+            // 认字页可能被主页键顶掉(应用拦不住系统级 HOME), 跑去看别的就拉回来
+            String foreground = ForegroundApp.currentPackage(this);
+            if (!Config.PACKAGE_NAME.equals(foreground)
+                    && !Config.BILIBILI_PACKAGE.equals(foreground)) {
+                Log.i(Config.TAG, "还没认字就跑去看别的(" + foreground + "), 拉回认字页");
+                MainActivity.bringUp(this);
+            } else if (Config.BILIBILI_PACKAGE.equals(foreground)) {
                 Log.i(Config.TAG, "还没认今天的字, 把认字页叫到前面");
                 MainActivity.bringUp(this);
             }
@@ -247,6 +252,15 @@ public class GuardService extends Service {
 
         // 只有真正进到哔哩哔哩里才计时: 看护自己的页面、VIDAA 桌面、设置界面都不算
         if (!ForegroundApp.isForeground(this, Config.BILIBILI_PACKAGE)) {
+            // 观看中按主页键之类跑掉了(应用拦不住系统级 HOME): 计时还没结束就拉
+            // 回来, 不能任由孩子在桌面/设置里逛; 进程还活着, 直接拉起即可
+            if (countingSince != 0) {
+                String foreground = ForegroundApp.currentPackage(this);
+                if (foreground != null && !Config.PACKAGE_NAME.equals(foreground)) {
+                    Log.i(Config.TAG, "观看中跑去看别的(" + foreground + "), 拉回哔哩哔哩");
+                    BilibiliLauncher.launchNow(this);
+                }
+            }
             if (countingSince != 0) {
                 resetTimer("离开哔哩哔哩, 暂停计时");
             }
