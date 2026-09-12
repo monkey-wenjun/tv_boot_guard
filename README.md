@@ -368,6 +368,23 @@ adb shell am start -n com.awen.tvguard/.MainActivity --ez restart_bilibili true
 adb logcat -s TvGuard
 ```
 
+### 先确认不是笔记本在关机 (踩过)
+
+这台开发机上有个 systemd 用户服务 `hisense-tv-autopoweroff.service`, 它每轮询
+15 秒检查一次电视是否在开机态, **只要电视持续开机满 10 分钟就发一个电源键**
+(`adb shell input keyevent 26`) 让它待机 —— 看起来完全像"电视自己会待机"。
+
+识别方法: 电视端 `logcat -b events` 里待机前会先后出现
+`intercept_power [ACTION_DOWN,1,0]` 和 `power_sleep_requested`, 而更早 0.2 秒有一个
+`app_process`(scontext=`u:r:shell:s0`) 刚起来 —— 那就是 adb 注入的 `input`。
+本机的证据在 `~/.cache/hisense-tv-autopoweroff/hisense-tv-autopoweroff.log`。
+
+调试看护时把它停掉:
+
+```bash
+systemctl --user disable --now hisense-tv-autopoweroff.service
+```
+
 看哔哩哔哩当前是什么状态(它设了 `FLAG_SECURE`, 截屏拿不到图, 但 UI 树能读):
 
 ```bash
