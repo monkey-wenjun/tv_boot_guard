@@ -31,7 +31,10 @@ rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR/classes" "$BUILD_DIR/dex"
 cd "$PROJECT_DIR"
 
-echo "[1/5] aapt2 link"
+echo "[1/5] aapt2 compile + link"
+"$BUILD_TOOLS/aapt2" compile \
+    --dir "$PROJECT_DIR/res" \
+    -o "$BUILD_DIR/res.zip"
 "$BUILD_TOOLS/aapt2" link \
     -o "$BUILD_DIR/base.apk" \
     -I "$ANDROID_JAR" \
@@ -39,7 +42,8 @@ echo "[1/5] aapt2 link"
     --min-sdk-version 21 \
     --target-sdk-version 28 \
     --version-code 1 \
-    --version-name "$VERSION_NAME"
+    --version-name "$VERSION_NAME" \
+    "$BUILD_DIR/res.zip"
 
 echo "[2/5] javac"
 "$JAVA_HOME/bin/javac" \

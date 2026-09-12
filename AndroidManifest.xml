@@ -28,6 +28,7 @@
 
     <application
         android:label="电视看护"
+        android:icon="@mipmap/ic_launcher"
         android:debuggable="true"
         android:usesCleartextTraffic="true"
         android:allowBackup="false">

@@ -35,6 +35,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -315,7 +316,7 @@ func readPatch(r *http.Request) map[string]string {
 		} else {
 			for _, pair := range strings.Split(text, "&") {
 				if idx := strings.Index(pair, "="); idx > 0 {
-					patch[pair[:idx]] = pair[idx+1:]
+					patch[unescape(pair[:idx])] = unescape(pair[idx+1:])
 				}
 			}
 		}
@@ -329,6 +330,18 @@ func readPatch(r *http.Request) map[string]string {
 		}
 	}
 	return patch
+}
+
+// unescape 解 application/x-www-form-urlencoded 的转义(+ 也当空格)。
+//
+// 两端 App 的 POST body 都是这种编码, 不解的话电视上报的汉字会以
+// %E5%A4%96 的样子存进 data.json, 手机端就会看到一串百分号。
+// 转义非法时原样返回, 不让一个坏字段把整次请求打回。
+func unescape(value string) string {
+	if decoded, err := url.QueryUnescape(value); err == nil {
+		return decoded
+	}
+	return value
 }
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
