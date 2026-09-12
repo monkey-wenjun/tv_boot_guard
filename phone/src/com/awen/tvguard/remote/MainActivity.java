@@ -42,7 +42,7 @@ public class MainActivity extends Activity {
     private static final int LAN_PORT = 8799;
     private static final String LAN_TOKEN = "awen-tv-guard";
     private static final String DEFAULT_CLOUD = "https://tvguard.awen.me";
-    private static final String DEFAULT_LAN_HOST = "192.168.1.162";
+    private static final String DEFAULT_LAN_HOST = "192.168.1.128";
 
     private static final int BACKGROUND_COLOR = 0xFF0D1117;
     private static final int PANEL_COLOR = 0xFF161B22;
@@ -106,7 +106,7 @@ public class MainActivity extends Activity {
         cloudTokenView = buildInput(root, "家长口令（ADMIN token）", "", InputType.TYPE_CLASS_TEXT,
                 "服务器 /etc/tvguard.env 里的 TVGUARD_ADMIN_TOKEN, 只保存在本机");
         hostView = buildInput(root, "电视地址（可选, 在家直连用）", DEFAULT_LAN_HOST,
-                InputType.TYPE_CLASS_TEXT, "电视有线口一般是 192.168.1.162, Wi-Fi 是 .168");
+                InputType.TYPE_CLASS_TEXT, "电视现用 Wi-Fi 固定 IP 192.168.1.128 (插回网线则是有线 .162)");
 
         sessionView = buildInput(root, "单次上限（分钟）", "15", InputType.TYPE_CLASS_NUMBER,
                 "一次看多久, 到点先提示再待机（正在播的那一集会让看完）");
