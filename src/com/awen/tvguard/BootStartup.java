@@ -2,6 +2,7 @@ package com.awen.tvguard;
 
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.SystemClock;
 import android.provider.Settings;
@@ -16,41 +17,60 @@ import android.util.Log;
  * 那个任务每 15 分钟醒一次, 必须靠"开机会话"去重, 否则会反复拉起哔哩哔哩。
  */
 final class BootStartup {
+    /** 冷启动后把看护页面拉到前台的 intent 附加段(系统"唤醒首屏"设置只管
+     *  待机唤醒, 冷启动会停在系统桌面, 只能由看护自己把自己叫起来) */
+    static final String EXTRA_BOOT_LAUNCH = "boot_launch";
+
     private BootStartup() {
     }
 
     static void handle(Context context) {
         GuardService.start(context);
-        ensureBootReceiverEnabled(context);
+        ensureReceiversEnabled(context);
 
         long bootSession = currentBootSession(context);
         if (bootSession == Prefs.bootSession(context)) {
             return;
         }
         Prefs.setBootSession(context, bootSession);
-        Log.i(Config.TAG, "检测到新的一次开机, 拉起哔哩哔哩");
+        Log.i(Config.TAG, "检测到新的一次开机, 显示看护页面并拉起哔哩哔哩");
+        Intent intent = new Intent(context, MainActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        intent.putExtra(EXTRA_BOOT_LAUNCH, true);
+        try {
+            context.startActivity(intent);
+        } catch (Exception e) {
+            Log.w(Config.TAG, "冷启动拉起看护页面失败", e);
+        }
         BilibiliLauncher.launchDelayed(context);
     }
 
     /**
-     * 把被 ROM 禁用的开机接收器重新打开。
-     * 海信的自启动管理会禁用第三方的 BOOT_COMPLETED 接收器, 应用改自己的组件
-     * 不需要权限, 所以每次开机都顺手修一次 —— 能修好就多一条开机通道。
+     * 把被 ROM 禁用的广播接收器重新打开。
+     * 海信的自启动管理会禁用第三方应用的接收器 —— 实测它既禁用 BootReceiver
+     * (和系统投递 BOOT_COMPLETED 赛跑, 输了开机就迟到), 也禁用 GuardAlarmReceiver
+     * (组件被禁用时闹钟的显式广播会被系统丢弃, 进程被杀后的兜底关机就静默失效)。
+     * 应用改自己的组件不需要权限, 所以每次醒来都顺手全部修一次。
      */
-    private static void ensureBootReceiverEnabled(Context context) {
-        ComponentName receiver = new ComponentName(context, BootReceiver.class);
+    private static void ensureReceiversEnabled(Context context) {
+        ComponentName[] receivers = {
+                new ComponentName(context, BootReceiver.class),
+                new ComponentName(context, GuardAlarmReceiver.class),
+        };
         PackageManager packageManager = context.getPackageManager();
-        if (packageManager.getComponentEnabledSetting(receiver)
-                == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
-            return;
-        }
-        try {
-            packageManager.setComponentEnabledSetting(receiver,
-                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                    PackageManager.DONT_KILL_APP);
-            Log.i(Config.TAG, "已重新启用开机接收器");
-        } catch (Exception e) {
-            Log.w(Config.TAG, "重新启用开机接收器失败", e);
+        for (ComponentName receiver : receivers) {
+            if (packageManager.getComponentEnabledSetting(receiver)
+                    == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                continue;
+            }
+            try {
+                packageManager.setComponentEnabledSetting(receiver,
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                        PackageManager.DONT_KILL_APP);
+                Log.i(Config.TAG, "已重新启用接收器: " + receiver.getShortClassName());
+            } catch (Exception e) {
+                Log.w(Config.TAG, "重新启用接收器失败: " + receiver.getShortClassName(), e);
+            }
         }
     }
 

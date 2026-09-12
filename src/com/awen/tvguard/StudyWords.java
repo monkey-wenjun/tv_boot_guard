@@ -1,0 +1,128 @@
+package com.awen.tvguard;
+
+import android.content.Context;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * 每天认一个字: 认完了才给看电视。
+ *
+ * - 字表是幼儿园大班常见的识字范围(数字/身体/家人/自然/方位/动物/动作/日常物品…);
+ * - 每天固定一个字, 用"当天日期"算下标, 所以同一天电视和手机看到的是同一个字,
+ *   跨天自动换新字, 一轮走完之前不会重复;
+ * - 孩子点了"我学会啦"之后, 当天就不再拦他(记录在 SharedPreferences)。
+ */
+final class StudyWords {
+    /** 大班识字范围的常用字(重复的会在初始化时去掉) */
+    private static final String LIST =
+            "一二三四五六七八九十百千万"
+            + "人口手足目耳鼻头心牙舌力毛皮"
+            + "爸妈爷奶哥姐弟妹儿女子父母家"
+            + "日月水火山石田土天云风雨雪电"
+            + "上下左右前后里外中大小多少高"
+            + "长短远近早晚白黑红黄蓝绿灰紫"
+            + "猫狗鸟鱼虫马牛羊鸡鸭兔象虎熊"
+            + "走跑跳飞看听说读写画玩吃喝睡"
+            + "起坐站拿放开去回问答学习"
+            + "书包本笔纸门窗户桌椅床衣帽鞋"
+            + "车船机路桥树花草叶果米饭菜汤"
+            + "好是不我你他有在和都能"
+            + "星光沙河海春夏秋冬东南西北"
+            + "午今明昨年月时分秒点半";
+
+    private static final char[] WORDS = buildWords();
+    /** 每天换个字的步长(质数), 与总数互质所以能走遍全表 */
+    private static final long STEP = 7919L;
+
+    private StudyWords() {
+    }
+
+    private static char[] buildWords() {
+        Set<Character> unique = new LinkedHashSet<>();
+        for (int i = 0; i < LIST.length(); i++) {
+            char c = LIST.charAt(i);
+            if (c > ' ') {
+                unique.add(c);
+            }
+        }
+        char[] words = new char[unique.size()];
+        int index = 0;
+        for (Character c : unique) {
+            words[index++] = c;
+        }
+        return words;
+    }
+
+    static int count() {
+        return WORDS.length;
+    }
+
+    /**
+     * 今天的字。家长在手机上指定过就用指定的, 否则按日期随机。
+     * 同一天电视和手机看到的是同一个字, 跨天自动换。
+     */
+    static String today(Context context) {
+        String custom = customToday(context);
+        if (!custom.isEmpty()) {
+            return custom;
+        }
+        long day = epochDay(System.currentTimeMillis());
+        int index = (int) Math.floorMod(day * STEP, WORDS.length);
+        return String.valueOf(WORDS[index]);
+    }
+
+    /** 家长今天指定过字吗(空字符串表示没有, 走系统随机) */
+    static String customToday(Context context) {
+        if (!todayKey().equals(Prefs.studyCustomDate(context))) {
+            return "";
+        }
+        return Prefs.studyCustomWord(context);
+    }
+
+    /** 家长在手机上指定今天的字; 传空字符串表示取消指定, 回到系统随机。 */
+    static void setToday(Context context, String word) {
+        String cleaned = word == null ? "" : word.trim().replaceAll("\\s+", "");
+        if (cleaned.length() > 2) {
+            cleaned = cleaned.substring(0, 2);
+        }
+        // 没变化就别动: 云端每次改别的设置都会把字再带一遍, 不跳过的话
+        // 孩子认完的字会被反复清零
+        if (cleaned.isEmpty()) {
+            if (Prefs.studyCustomDate(context).isEmpty()) {
+                return;
+            }
+        } else if (todayKey().equals(Prefs.studyCustomDate(context))
+                && cleaned.equals(Prefs.studyCustomWord(context))) {
+            return;
+        }
+        Prefs.setStudyCustom(context, cleaned.isEmpty() ? "" : todayKey(), cleaned);
+        // 换了新字, 今天得重新认一遍
+        Prefs.setStudyLearnedDate(context, "");
+    }
+
+    /** 今天认过了没有 */
+    static boolean learnedToday(Context context) {
+        return todayKey().equals(Prefs.studyLearnedDate(context));
+    }
+
+    static void markLearned(Context context) {
+        Prefs.setStudyLearnedDate(context, todayKey());
+    }
+
+    /** 今天还得先认字(没认过) */
+    static boolean pendingToday(Context context) {
+        return !learnedToday(context);
+    }
+
+    private static long epochDay(long wallMillis) {
+        return Math.floorDiv(wallMillis, 24L * 60 * 60 * 1000L);
+    }
+
+    private static String todayKey() {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+    }
+}

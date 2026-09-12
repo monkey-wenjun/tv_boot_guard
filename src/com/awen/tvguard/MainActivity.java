@@ -1,23 +1,35 @@
 package com.awen.tvguard;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 
 /**
- * 状态页: 显示当前计时状态, 并允许用遥控器调整关机时间。
- * 界面用代码拼, 不依赖任何资源文件, 方便用 SDK 命令行直接打包。
+ * 电视上的页面, 两种形态:
+ *
+ * 1. **认字页**(首选): 每天一个字, 认会了、也会写了, 孩子自己按一下遥控器上的
+ *    "我学会啦" 才给看哔哩哔哩。字表见 {@link StudyWords}。认字期间不算看电视时长。
+ * 2. **状态页**: 时间还剩多少、今天用的额度等, 只能看不能改 —— 改时间只能由家长
+ *    手机上的 App(com.awen.tvguard.remote)通过局域网接口改。
+ *
+ * 这个界面同时是"唤醒首屏": ROM 从待机唤醒时按 system 设置
+ * settings_startup_source_custom_pkg_key 拉起的就是它。
  */
 public class MainActivity extends Activity {
     /**
@@ -25,13 +37,19 @@ public class MainActivity extends Activity {
      * uiautomator 之类的工具会拿不到 idle 状态。
      */
     private static final long REFRESH_INTERVAL_MS = 3000L;
-    /** 常用档位, 遥控器上一个方向键就能选到 */
-    private static final int[] PRESET_MINUTES = {5, 10, 15, 20, 30, 45, 60};
-    private static final int MIN_LIMIT_MINUTES = 1;
-    private static final int MAX_LIMIT_MINUTES = 600;
-    private static final int SELECTED_COLOR = 0xFF66BB6A;
-    private static final int NORMAL_COLOR = 0xFFBDBDBD;
-    private static final int ROW_SPACING = 12;
+    /** 深色底: 电视默认主题的背景是浅色的, 白字放上去直接看不见 */
+    private static final int BACKGROUND_COLOR = 0xFF0D1117;
+    private static final int CARD_COLOR = 0xFF161B22;
+    private static final int TITLE_COLOR = 0xFF58A6FF;
+    private static final int MAIN_COLOR = 0xFFFFFFFF;
+    private static final int PARAM_COLOR = 0xFFC9D1D9;
+    private static final int DIM_COLOR = 0xFF8B949E;
+    private static final int BUTTON_COLOR = 0xFF58A6FF;
+    /** 剩余时间不多了就变黄、用完变红 */
+    private static final int PLENTY_COLOR = 0xFF3FB950;
+    private static final int RUNNING_OUT_COLOR = 0xFFD29922;
+    private static final int EXHAUSTED_COLOR = 0xFFF85149;
+    private static final long RUNNING_OUT_MS = 5 * 60_000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refresh = new Runnable() {
@@ -41,18 +59,54 @@ public class MainActivity extends Activity {
             handler.postDelayed(this, REFRESH_INTERVAL_MS);
         }
     };
-    private final List<Button> presetButtons = new ArrayList<>();
 
-    private TextView limitView;
-    private TextView statusView;
+    private LinearLayout gateSection;
+    private LinearLayout statusSection;
+    private TextView gateTitleView;
+    private TextView gateWordView;
+    private TextView gateHintView;
+    private TextView gateFooter;
+    private TextView reminderView;
+    private TextView limitsView;
+    private TextView detailView;
+    private Button learnedButton;
+    /** 这次界面是 ROM 在待机唤醒时拉起来的(那一刻网络必然还没恢复) */
+    private boolean launchedByResume;
+    /** 当前显示的是"不能看"的提示(而不是认字页/状态页) */
+    private boolean showingBlocked;
+    /** "我学会啦"按钮还要等多少秒才能点 */
+    private int waitRemaining = 0;
+    private final Runnable waitTick = new Runnable() {
+        @Override
+        public void run() {
+            if (gateSection == null || gateSection.getVisibility() != View.VISIBLE
+                    || showingBlocked) {
+                return;
+            }
+            if (waitRemaining > 0) {
+                waitRemaining--;
+            }
+            updateLearnedButton();
+            if (waitRemaining > 0) {
+                handler.postDelayed(this, 1000L);
+            }
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        applyLimitFromIntent();
+        // 连窗口背景一起刷成深色, 免得启动瞬间闪白底
+        getWindow().setBackgroundDrawable(new ColorDrawable(BACKGROUND_COLOR));
+        applyDebugLimitFromIntent();
+        applyDebugCommands();
+        // ROM 每次从待机恢复都会先 reset 网卡, 所以"界面一起来就没网"基本就是
+        // 被唤醒拉起来的。这时要等网络真正连通再拉哔哩哔哩, 否则它会卡在错误页。
+        launchedByResume = !NetStatus.isOnline(this);
         setContentView(buildContentView());
         GuardService.start(this);
         BootJobScheduler.ensureAll(this);
+        handleStartFlow();
     }
 
     @Override
@@ -61,155 +115,389 @@ public class MainActivity extends Activity {
         handler.post(refresh);
     }
 
+    /**
+     * 看护页面"锁键"：只放行确定键, 其它键(返回/菜单/方向/音量…)一律吞掉。
+     *
+     * 为什么: 小孩在认字页按一下返回就退回桌面, 门槛等于没有。HOME 键是系统级
+     * 的, 应用拦不住, 但至少"返回"和各种误触都进不来; 进了哔哩哔哩之后本应用
+     * 不在前台, 遥控器自然恢复正常。
+     */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (pageLocked()) {
+            int code = event.getKeyCode();
+            if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+                    || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                return super.dispatchKeyEvent(event);
+            }
+            // 关机/待机键必须放行: 家长要能随时关电视(而且按键事件是系统先看到的)
+            if (code == KeyEvent.KEYCODE_POWER || code == KeyEvent.KEYCODE_SLEEP
+                    || code == KeyEvent.KEYCODE_WAKEUP || code == KeyEvent.KEYCODE_SOFT_SLEEP) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    Log.i(Config.TAG, "认字页放行按键: " + KeyEvent.keyCodeToString(code));
+                }
+                return super.dispatchKeyEvent(event);
+            }
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                Log.i(Config.TAG, "认字页拦下按键: " + KeyEvent.keyCodeToString(code));
+            }
+            return true;   // 吞掉
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (pageLocked()) {
+            Log.i(Config.TAG, "认字页拦下返回键");
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    /**
+     * 看护页面显示期间一律锁键。
+     *
+     * dispatchKeyEvent 只有本界面在前台时才会收到事件, 所以直接返回 true 即可 ——
+     * 认字页/状态页都是只读的, 唯一需要的操作就是那个"我学会啦"按钮。
+     */
+    private boolean pageLocked() {
+        return true;
+    }
+
+    /** 认字页需要被顶到前面时(家长刚换了字/开机时没人显示它), 由服务调用。 */
+    static void bringUp(android.content.Context context) {
+        Intent intent = new Intent(context, MainActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        try {
+            context.startActivity(intent);
+        } catch (Exception e) {
+            Log.w(Config.TAG, "打开认字页失败", e);
+        }
+    }
+
     @Override
     protected void onPause() {
         handler.removeCallbacks(refresh);
+        handler.removeCallbacks(waitTick);
         super.onPause();
     }
 
-    private void applyLimitFromIntent() {
+    /**
+     * launchMode 是 singleTask, 界面已经开着时再发 intent 只会走这里(不会走
+     * onCreate), 所以指令要在这里再解析一次。
+     */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        applyDebugLimitFromIntent();
+        applyDebugCommands();
+        handleStartFlow();
+        refreshStatusText();
+    }
+
+    /**
+     * 起来之后该干嘛:
+     *   今日额度用完 / 还没到间隔 -> 提示 + 待机;
+     *   今天的字还没认 -> 停在认字页等孩子按按钮;
+     *   都通过 -> 拉起哔哩哔哩。
+     */
+    private void handleStartFlow() {
+        String block = PlayGate.blockReason(this);
+        if (block != null) {
+            showBlocked(block);
+            // 超额/还在休息间隔: 提示页倒计时 10 秒后关机, 不能一直卡在这一页
+            Log.i(Config.TAG, "现在不能看: " + block.replace('\n', ' ') + ", 倒计时后关机");
+            GuardService.sendCommand(this, GuardService.EXTRA_SHUTDOWN_BLOCKED);
+            return;
+        }
+        if (StudyWords.pendingToday(this)) {
+            showGate();
+            return;
+        }
+        hideGate();
+        // 待机唤醒由 ROM 按"唤醒首屏"设置拉起; 冷启动是 BootStartup 带
+        // boot_launch 拉起 —— 两种场景都要等网络就绪后去开哔哩哔哩,
+        // 否则画面停在只读的状态页上, 孩子没有任何能按的东西
+        boolean bootLaunch = getIntent().getBooleanExtra(BootStartup.EXTRA_BOOT_LAUNCH, false);
+        if (launchedByResume || bootLaunch) {
+            Log.i(Config.TAG, "看护被拉起(" + NetStatus.describe(this)
+                    + (bootLaunch ? ", 冷启动" : "") + "), 等网络就绪后拉起哔哩哔哩");
+            BilibiliLauncher.launchDelayed(this);
+        }
+    }
+
+    private void showGate() {
+        if (gateSection == null) {
+            return;
+        }
+        gateTitleView.setText("今天要认的字");
+        gateHintView.setText("先认一认, 再写一写");
+        gateHintView.setVisibility(View.VISIBLE);
+        String word = StudyWords.today(this);
+        gateWordView.setText(word);
+        // 两个字的话字号小一点, 免得顶出屏幕
+        gateWordView.setTextSize(word.length() > 1 ? 120f : 190f);
+        learnedButton.setVisibility(View.VISIBLE);
+        gateSection.setVisibility(View.VISIBLE);
+        statusSection.setVisibility(View.GONE);
+        startWaitCountdown();
+        Log.i(Config.TAG, "今天要认的字: " + StudyWords.today(this) + ", 认完才开哔哩哔哩");
+        showingBlocked = false;
+    }
+
+    /** 认字页起来后按钮锁 N 秒: 让孩子先认真看/写一会, 时间到才能点确认 */
+    private void startWaitCountdown() {
+        handler.removeCallbacks(waitTick);
+        waitRemaining = Prefs.studyWaitSeconds(this);
+        updateLearnedButton();
+        if (waitRemaining > 0) {
+            Log.i(Config.TAG, "认字页倒计时 " + waitRemaining + " 秒, 到点才能确认");
+            handler.postDelayed(waitTick, 1000L);
+        }
+    }
+
+    private void updateLearnedButton() {
+        if (learnedButton == null) {
+            return;
+        }
+        if (waitRemaining > 0) {
+        learnedButton.setEnabled(false);
+        learnedButton.setFocusable(false);
+        learnedButton.setText("我学会啦（还要等 " + waitRemaining + " 秒）");
+        // 等待中: 灰色渐变 + 亮灰字(以前是灰字蓝底, 看不清)
+        learnedButton.setBackground(gradient(0xFF2B3038, 0xFF454C56));
+        learnedButton.setTextColor(0xFFE6EDF3);
+        learnedButton.setTypeface(null, Typeface.NORMAL);
+        } else {
+            learnedButton.setEnabled(true);
+            learnedButton.setFocusable(true);
+            learnedButton.setText("我学会啦，也会写了");
+        // 可以点了: 绿色渐变 + 白字
+        learnedButton.setBackground(gradient(0xFF1F883D, 0xFF3FD06A));
+        learnedButton.setTextColor(0xFFFFFFFF);
+        learnedButton.setTypeface(null, Typeface.BOLD);
+            learnedButton.requestFocus();
+        }
+    }
+
+    /** 按钮渐变底色(左→右) */
+    private static GradientDrawable gradient(int fromColor, int toColor) {
+        GradientDrawable drawable = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT, new int[]{fromColor, toColor});
+        drawable.setCornerRadius(28f);
+        return drawable;
+    }
+
+    /** 今天额度用完 / 还在休息间隔里: 用同一个版面显示原因 */
+    private void showBlocked(String text) {
+        if (gateSection == null) {
+            return;
+        }
+        gateTitleView.setText("现在还不能看");
+        gateHintView.setVisibility(View.GONE);
+        learnedButton.setVisibility(View.GONE);
+        gateWordView.setTextSize(text.length() > 16 ? 44f : 56f);
+        gateWordView.setText(text);
+        gateSection.setVisibility(View.VISIBLE);
+        statusSection.setVisibility(View.GONE);
+        showingBlocked = true;
+    }
+
+    private void hideGate() {
+        if (gateSection == null) {
+            return;
+        }
+        handler.removeCallbacks(waitTick);
+        gateSection.setVisibility(View.GONE);
+        statusSection.setVisibility(View.VISIBLE);
+        showingBlocked = false;
+    }
+
+    /** 孩子点了"我学会啦": 记下来, 然后才去开哔哩哔哩 */
+    private void onLearned() {
+        StudyWords.markLearned(this);
+        Log.i(Config.TAG, "孩子认完了今天的字: " + StudyWords.today(this));
+        hideGate();
+        refreshStatusText();
+        BilibiliLauncher.launchDelayed(this);
+    }
+
+    /**
+     * 调试用: adb shell am start -n com.awen.tvguard/.MainActivity --ei limit_minutes 3
+     * 界面上没有入口, 只能从 adb 改, 家长正常改时间走手机 App。
+     */
+    private void applyDebugLimitFromIntent() {
         int minutes = getIntent().getIntExtra("limit_minutes", 0);
         if (minutes > 0) {
-            setLimitMinutes(minutes);
+            Prefs.setLimitMinutes(this, minutes);
+            GuardService.sendCommand(this, GuardService.EXTRA_RESET_TIMER);
+        }
+    }
+
+    /** 调试用: --ez restart_bilibili true / --ez show_notice true / --ez reset_study true */
+    private void applyDebugCommands() {
+        if (getIntent().getBooleanExtra(GuardService.EXTRA_RESTART_BILIBILI, false)) {
+            GuardService.sendCommand(this, GuardService.EXTRA_RESTART_BILIBILI);
+        }
+        if (getIntent().getBooleanExtra("show_notice", false)) {
+            NoticeActivity.show(this, "电视看护\n\n这是一条测试提示");
+        }
+        if (getIntent().getBooleanExtra("reset_study", false)) {
+            // 让今天的字重新认一遍(调试/家长抽查用)
+            Prefs.setStudyLearnedDate(this, "");
         }
     }
 
     private View buildContentView() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(72, 48, 72, 48);
+        root.setPadding(80, 48, 80, 48);
+        root.setBackgroundColor(BACKGROUND_COLOR);
 
-        root.addView(buildText("关机时间（分钟）", 20f));
-        root.addView(buildPresetRow());
-        root.addView(buildFineTuneRow());
-
-        limitView = buildText("", 20f);
-        root.addView(limitView);
-
-        root.addView(buildActionRow());
-
-        statusView = buildText("", 20f);
-        root.addView(statusView);
+        root.addView(buildGateSection());
+        root.addView(buildStatusSection());
+        // 默认都藏起来, 由 handleStartFlow() 决定显示哪个
+        gateSection.setVisibility(View.GONE);
+        statusSection.setVisibility(View.GONE);
         return root;
     }
 
-    private View buildPresetRow() {
-        LinearLayout row = buildRow();
-        for (final int minutes : PRESET_MINUTES) {
-            Button button = buildButton(minutes + " 分", new Runnable() {
-                @Override
-                public void run() {
-                    setLimitMinutes(minutes);
-                }
-            });
-            presetButtons.add(button);
-            row.addView(button);
-        }
-        return row;
-    }
+    /** 认字页: 一个大字 + 一个按钮 */
+    private View buildGateSection() {
+        gateSection = new LinearLayout(this);
+        gateSection.setOrientation(LinearLayout.VERTICAL);
+        gateSection.setGravity(Gravity.CENTER_HORIZONTAL);
+        gateSection.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-    private View buildFineTuneRow() {
-        LinearLayout row = buildRow();
-        row.addView(buildButton("- 1 分钟", adjustBy(-1)));
-        row.addView(buildButton("+ 1 分钟", adjustBy(1)));
-        row.addView(buildButton("+ 5 分钟", adjustBy(5)));
-        return row;
-    }
+        gateTitleView = buildText("今天要认的字", 26f, TITLE_COLOR, Gravity.CENTER);
+        gateSection.addView(gateTitleView);
 
-    private View buildActionRow() {
-        LinearLayout row = buildRow();
-        row.addView(buildButton("重新计时", new Runnable() {
+        gateWordView = buildText("", 190f, MAIN_COLOR, Gravity.CENTER);
+        gateWordView.setPadding(0, 24, 0, 24);
+        gateSection.addView(gateWordView);
+
+        gateHintView = buildText("先认一认, 再写一写", 24f, PARAM_COLOR, Gravity.CENTER);
+        gateSection.addView(gateHintView);
+
+        learnedButton = new Button(this);
+        learnedButton.setText("我学会啦，也会写了");
+        learnedButton.setTextSize(28f);
+        learnedButton.setTextColor(0xFF0D1117);
+        learnedButton.setBackgroundColor(BUTTON_COLOR);
+        learnedButton.setAllCaps(false);
+        learnedButton.setFocusable(true);
+        learnedButton.setPadding(48, 24, 48, 24);
+        learnedButton.setOnClickListener(new View.OnClickListener() {
             @Override
-            public void run() {
-                GuardService.sendCommand(MainActivity.this, GuardService.EXTRA_RESET_TIMER);
+            public void onClick(View view) {
+                onLearned();
             }
-        }));
-        row.addView(buildButton("立即测试关机", new Runnable() {
-            @Override
-            public void run() {
-                GuardService.sendCommand(MainActivity.this, GuardService.EXTRA_SHUTDOWN_NOW);
-            }
-        }));
-        row.addView(buildButton("打开哔哩哔哩", new Runnable() {
-            @Override
-            public void run() {
-                BilibiliLauncher.launchNow(MainActivity.this);
-            }
-        }));
-        return row;
+        });
+        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        buttonParams.topMargin = 32;
+        learnedButton.setLayoutParams(buttonParams);
+        gateSection.addView(learnedButton);
+
+        gateFooter = buildText("", 22f, DIM_COLOR, Gravity.CENTER);
+        gateFooter.setPadding(0, 40, 0, 0);
+        gateSection.addView(gateFooter);
+        return gateSection;
     }
 
-    private Runnable adjustBy(final int deltaMinutes) {
-        return new Runnable() {
-            @Override
-            public void run() {
-                setLimitMinutes(Prefs.limitMinutes(MainActivity.this) + deltaMinutes);
-            }
-        };
+    /** 状态页(只读) */
+    private View buildStatusSection() {
+        statusSection = new LinearLayout(this);
+        statusSection.setOrientation(LinearLayout.VERTICAL);
+        statusSection.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        statusSection.addView(buildText("电视看护", 22f, TITLE_COLOR, Gravity.START));
+
+        reminderView = buildText("", 46f, MAIN_COLOR, Gravity.START);
+        statusSection.addView(reminderView);
+
+        limitsView = buildText("", 24f, PARAM_COLOR, Gravity.START);
+        statusSection.addView(limitsView);
+
+        detailView = buildText("", 20f, DIM_COLOR, Gravity.START);
+        statusSection.addView(detailView);
+
+        statusSection.addView(buildText("", 12f, DIM_COLOR, Gravity.START));
+        statusSection.addView(buildText("时间只能由家长手机上的「电视看护」修改", 20f, DIM_COLOR,
+                Gravity.START));
+        return statusSection;
     }
 
-    /**
-     * 修改关机阈值并立即重新计时。
-     * 重新计时是刻意的: 否则把 30 分钟调到 5 分钟时, 已经计过的时间会立刻触发关机。
-     */
-    private void setLimitMinutes(int minutes) {
-        int clamped = Math.max(MIN_LIMIT_MINUTES, Math.min(MAX_LIMIT_MINUTES, minutes));
-        Prefs.setLimitMinutes(this, clamped);
-        GuardService.sendCommand(this, GuardService.EXTRA_RESET_TIMER);
-        refreshStatusText();
-    }
-
-    private void refreshStatusText() {
-        if (limitView == null || statusView == null) {
-            return;
-        }
-        int limitMinutes = Prefs.limitMinutes(this);
-        PowerManager powerManager = getSystemService(PowerManager.class);
-        boolean isInteractive = powerManager != null && powerManager.isInteractive();
-        limitView.setText(String.format(Locale.getDefault(),
-                "当前设置: %d 分钟（改动后自动重新计时）", limitMinutes));
-        statusView.setText(String.format(Locale.getDefault(),
-                "屏幕: %s\n状态: %s",
-                isInteractive ? "亮屏" : "待机",
-                Prefs.status(this)));
-        highlightCurrentLimit(limitMinutes);
-    }
-
-    private void highlightCurrentLimit(int limitMinutes) {
-        for (int index = 0; index < presetButtons.size(); index++) {
-            boolean isSelected = PRESET_MINUTES[index] == limitMinutes;
-            presetButtons.get(index).setTextColor(isSelected ? SELECTED_COLOR : NORMAL_COLOR);
-        }
-    }
-
-    private LinearLayout buildRow() {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, ROW_SPACING, 0, ROW_SPACING);
-        return row;
-    }
-
-    private TextView buildText(String text, float sizeSp) {
+    private TextView buildText(String text, float sizeSp, int color, int gravity) {
         TextView view = new TextView(this);
         view.setText(text);
         view.setTextSize(sizeSp);
-        view.setPadding(0, ROW_SPACING, 0, ROW_SPACING);
+        view.setTextColor(color);
+        view.setGravity(gravity);
+        view.setPadding(0, 10, 0, 10);
+        // 只读: 不给焦点, 遥控器怎么按都动不了
+        view.setFocusable(false);
+        view.setClickable(false);
         return view;
     }
 
-    private Button buildButton(String label, final Runnable action) {
-        Button button = new Button(this);
-        button.setText(label);
-        button.setTextSize(17f);
-        button.setFocusable(true);
-        button.setLayoutParams(new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        button.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                action.run();
-            }
-        });
-        return button;
+    private void refreshStatusText() {
+        if (reminderView == null || gateFooter == null) {
+            return;
+        }
+        // 冷却/额度状态会变, 变了就切页面(比如休息结束, 该认字了)
+        boolean blockedNow = PlayGate.blockReason(this) != null;
+        if (blockedNow != showingBlocked) {
+            handleStartFlow();
+        }
+        // 家长在手机上换了字: 页面上跟着换
+        if (!showingBlocked && gateSection != null
+                && gateSection.getVisibility() == View.VISIBLE
+                && !StudyWords.learnedToday(this)
+                && !String.valueOf(gateWordView.getText()).equals(StudyWords.today(this))) {
+            showGate();
+        }
+        long remaining = DailyUsage.remainingMs(this);
+        String remainingText = remaining < 0
+                ? "今天不限时"
+                : "今天还可以看 " + Formats.duration(remaining);
+        String headline = String.format(Locale.getDefault(), "%s %s",
+                Config.WATCHER_NAME, remainingText);
+        reminderView.setText(headline);
+        reminderView.setTextColor(remainingColor(remaining));
+        gateFooter.setText(String.format(Locale.getDefault(),
+                "认完这个字就能看 · %s · 单次 %s",
+                remainingText, Formats.duration(Prefs.limitMinutes(this) * 60_000L)));
+
+        limitsView.setText(String.format(Locale.getDefault(),
+                "单次 %s · 每日 %s · 今日已用 %s",
+                Formats.duration(Prefs.limitMinutes(this) * 60_000L),
+                DailyUsage.limitText(this),
+                Formats.duration(DailyUsage.usedMs(this))));
+
+        PowerManager powerManager = getSystemService(PowerManager.class);
+        boolean isInteractive = powerManager != null && powerManager.isInteractive();
+        String state = launchedByResume ? "正在等待网络并启动哔哩哔哩…" : Prefs.status(this);
+        detailView.setText(String.format(Locale.getDefault(),
+                "屏幕: %s\n状态: %s\n今天的字: %s（认完: %s）\n唤醒启动项: %s（每天 0 点自动重置）",
+                isInteractive ? "亮屏" : "待机",
+                state,
+                StudyWords.today(this),
+                StudyWords.learnedToday(this) ? "是" : "还没有",
+                StartupSource.isUs(this) ? "电视看护 ✓" : "不是看护"));
+    }
+
+    private static int remainingColor(long remainingMs) {
+        if (remainingMs < 0) {
+            return PLENTY_COLOR;
+        }
+        if (remainingMs <= 0) {
+            return EXHAUSTED_COLOR;
+        }
+        return remainingMs <= RUNNING_OUT_MS ? RUNNING_OUT_COLOR : PLENTY_COLOR;
     }
 }

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=电视遥控器
+GenericName=TV Remote
+Comment=海信电视投屏 (scrcpy) + 遥控器按键
+Exec=/home/wenjun/Documents/code/tv_boot_guard/desktop/tv-remote/target/release/tv-remote
+Icon=video-display
+Terminal=false
+Categories=AudioVideo;Utility;

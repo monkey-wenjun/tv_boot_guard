@@ -4,16 +4,53 @@
 
 1. **开机/唤醒自启哔哩哔哩** —— 冷启动走开机广播, 从待机唤醒走服务自身的状态检测,
    两条路都会把 `com.xiaodianshi.tv.yst` 拉到前台并重试到成功。
-2. **后台计时自动关机** —— 只累计亮屏时间, 默认 15 分钟, 到点关机;
+   **拉起之前会等网络真正连通**, 见下面「为什么要等网络」。
+2. **单次计时自动关机** —— 只累计亮屏时间, 默认 15 分钟, 到点关机;
    电视进入待机则计时复位, 下次亮屏重新计满。
+3. **当日累计上限** —— 同一天里累计亮屏时间默认不超过 30 分钟, 跨过零点自动清零,
+   用完就直接关机(唤醒也关), 用来卡"一天只能看半小时"。
 
 计时、重试、关机都在后台服务里跑, 前台留给哔哩哔哩。
 
+## 唤醒时不能撞上断网窗口 (关键)
+
+海信 ROM 每次从待机恢复都会**先 reset 一次网卡**(`native_reset_ethernet_interface`),
+实测要 5~6 秒才恢复; 而它在恢复后 **0.1 秒**就照着
+`system` 设置 `settings_startup_source_custom_pkg_key` 去冷启动"上次那个应用"。
+如果那个应用是哔哩哔哩, 它就会在没网的状态下启动并把"没网"缓存下来, 之后停在
+「加载失败，按OK键重试或检查网络连接」—— 详见 [docs/network-race.md](docs/network-race.md)。
+
+解决办法: **让 ROM 唤醒时拉起的是看护**, 看护等网络稳定就绪后再拉起哔哩哔哩:
+
+```bash
+adb shell settings put system settings_startup_source_custom_pkg_key com.awen.tvguard
+```
+
+这条只能 adb / 电视自己的设置界面写: 普通应用写 system 设置会被
+`SettingsProvider.enforceRestrictedSystemSettingsMutationForCallingPackage` 挡掉
+(只放行 `Settings.System.PUBLIC_SETTINGS`, targetSdk > 22 直接抛异常), 所以看护
+里只做核对和提示(界面上的「唤醒启动项: 电视看护 ✓」)。
+
+改完的唤醒顺序:
+
+```
+ROM 恢复 -> 拉起 com.awen.tvguard/.MainActivity -> 看护等 NET_CAPABILITY_VALIDATED
+连续 3 秒稳定 -> 拉起哔哩哔哩
+```
+
 ## 关机阈值
 
-默认 15 分钟, 存在 SharedPreferences, 可在电视上直接改: 打开「电视看护」,
-一排档位按钮 (5/10/15/20/30/45/60 分) 加 `-1/+1/+5` 微调, 遥控器方向键走位。
-改动后自动重新计时。
+两套阈值都放在 SharedPreferences, 可在电视上直接改: 打开「电视看护」, 遥控器
+方向键走位。
+
+- **单次**: 默认 15 分钟, 档位 5/10/15/20/30/45/60 分, 加 `-1/+1/+5` 微调。
+  改动后自动重新计时(否则从 30 分调到 5 分时会立刻触发关机)。
+- **每日累计**: 默认 30 分钟, 档位 15/20/30/45/60/90 分, 加 `-5/+5`, 另有「不限」。
+  改它不会影响单次计时, 只会重新登记关机闹钟。界面上有「清零今日累计」。
+
+每日累计只累加真正亮屏的时间, 并且按 tick 上限截断(进程被挂起的那段时间不算),
+数值存在 SharedPreferences 里, 待机、进程被杀都不会丢, 只有本地日期跨天时归零。
+关机闹钟按"单次剩余"和"当日剩余"里更近的那个登记, 所以进程被杀也关得掉。
 
 命令行改法:
 
@@ -93,12 +130,185 @@ BootAd: play MovieAnimation: /system/media/default_bootanimation.zip
 即直接回落到原厂 logo 动画。回滚就是把文件名改回去、属性设回 16103。
 注意系统 OTA 或重新启用广告应用后可能被写回来。
 
+## 每天先认一个字 (认完才给看)
+
+孩子大班, 在认字。开机/唤醒的第一屏是认字页:
+
+```
+                今天要认的字
+
+                     外
+
+            先认一认, 再写一写
+        [ 我学会啦，也会写了 ]        ← 遥控器 OK 键, 孩子自己按
+   认完这个字就能看 · 今天还可以看 10分26秒
+```
+
+- 字表见 `StudyWords.java`(约 250 个大班常见字), 默认按**当天日期**算下标,
+  同一天电视和手机是同一个字, 跨天自动换, 一轮走完前不重复;
+- 家长可以在手机上直接指定今天的字(见下), 指定了就按指定的, 清空就回到随机;
+- **认字期间不计时**(看护自己的页面一律不计时, 详见下节), 认完点按钮才开哔哩哔哩;
+- 当天认过之后不再拦(记在 `study_learned_date`); 家长换字时会自动作废重认。
+- **按钮倒计时**: 页面出现后按钮锁 `study_wait` 秒(默认 60, 手机端可改, 0=不用等),
+  等待中显示灰色渐变 + `我学会啦（还要等 42 秒）` 且不可点/不可聚焦; 到点变绿色渐变
+  + `我学会啦，也会写了`, 这时按遥控器 OK 才生效。
+- **认字页锁键**: 除了确定键和电源/待机键, 其它按键(返回/菜单/方向…)全部吞掉 ——
+  否则小孩按一下返回就退回桌面, 门槛等于没有。进了哔哩哔哩之后本应用不在前台,
+  遥控器自然恢复正常。实现见 `MainActivity.dispatchKeyEvent`。
+
+## 计时规则: 只有进了哔哩哔哩才走表
+
+看护自己的界面、VIDAA 桌面、设置页……**都不计时**; 只有
+`ForegroundApp.isForeground(哔哩哔哩)` 为真时才开始累计单次和每日用量, 离开
+哔哩哔哩就暂停(看护日志里会打 "离开哔哩哔哩, 暂停计时")。
+
+另外, 到点时如果**这一集还在播**(用 `AudioManager.isMusicActive()` 判断有没有
+音频在播), 就先不打断, 等它停下来 20 秒(算这一集结束)再弹提示关机; 兜底最多
+再多给 20 分钟。等的过程里每 20 秒补一次闹钟, 免得进程被 ROM 收掉。
+
+## 改时间只能在手机上 (电视端只看不改)
+
+### 云端配置服务(已部署在 192.168.1.46:8790)
+
+手机写配置 → 内网服务器 `tvguard-server` → 电视每分钟来拉一次。全部在内网,
+不经过公网。
+
+| 位置 | 内容 |
+|------|------|
+| 服务器 | `192.168.1.46:8790`（systemd 单元 `tvguard`，二进制 `/opt/tvguard/tvguard-server`） |
+| 对外地址 | `https://tvguard.awen.me`（DNS 指向 192.168.1.46；.46 上的 nginx 用现有 `*.awen.me` 通配证书终结 TLS, 再转发到 127.0.0.1:8790） |
+| 口令 | 服务器 `/etc/tvguard.env`（600）：`TVGUARD_ADMIN_TOKEN`(手机用) / `TVGUARD_DEVICE_TOKEN`(电视用) |
+| 本机副本 | `~/.config/tvguard/cloud.env`（600，机主自己看） |
+| 数据 | `/var/lib/tvguard/data.json`（配置 + 电视上报的状态） |
+
+部署方式（照 blog-api 那套：本机编译 → scp → systemd）：
+
+```bash
+cd server && ./build.sh linux/amd64      # 交叉编译单文件静态二进制
+./deploy-remote.sh                        # 有域名/证书时用这个
+# 内网 IP 直接装: TVGUARD_SERVER=46 TVGUARD_DOMAIN=192.168.1.46 TVGUARD_LISTEN_PORT=8790 ./deploy-remote.sh
+```
+
+接口（`?format=text` 给两端 App 用，默认 JSON）：
+
+```bash
+GET  /api/config       电视读配置        POST /api/config      手机写配置(需 ADMIN)
+POST /api/state        电视上报状态      GET  /api/state       手机读电视状态
+GET  /healthz          存活探测
+```
+
+令牌放 `?token=` 或 `X-TvGuard-Token` 头里都行；服务端日志只记 `方法 + 路径 + 来源 IP`，
+**不记 query**（里面有 token）。
+
+两端 App 一律把令牌放 `X-TvGuard-Token` 头里(不放 URL)；tvguard 站点还额外
+`access_log off`，避免前置代理把 query 里的令牌写进访问日志。
+
+### 免交互 ssh/scp（这台机器上新增的工具）
+
+`.`46` 是"publickey + 一次性验证码"双因子，且码是一次性的 —— 手打/脚本都不方便，
+所以做了两个小工具（口令与 TOTP 由密码库注入，脚本本身不含密钥）：
+
+```bash
+ov-ssh 46 'hostname'                     # 自动完成双因子认证
+ov-scp 文件 46:/tmp/                      # scp 同样免交互
+OV_FEED_SUDO=1 ov-ssh 46 'sudo -S -p "" systemctl status tvguard'   # 连远端 sudo 一起
+```
+
+实现见 `~/.config/secret-guard/ov-askpass.sh` + `ov-ssh-common.sh`（`~/.local/bin/ov-ssh`）。
+注意 TOTP 码一次性：同一个 30 秒窗口里连续认证会被服务器拒绝，脚本会等下一个窗口
+自动重试一次；连接复用由 `ControlMaster` 提供。
+
+电视上的界面**一个可点的控件都没有**, 只显示:
+
+```
+电视看护
+小宇 今天还可以看 18分45秒        ← 剩余不多变黄, 用完变红
+单次 15分00秒 · 每日 30分00秒 · 今日已用 11分14秒
+屏幕: 亮屏 / 状态: … / 唤醒启动项: 电视看护 ✓
+时间只能由家长手机上的「电视看护」修改
+```
+
+新人名改 `Config.WATCHER_NAME` 即可。小孩在电视上无法改时间, 遥控器也没有入口。
+
+### 手机端 (phone/)
+
+`phone/` 是家长端 App(包名 `com.awen.tvguard.remote`), 装完打开就是这个流程:
+填电视地址(默认 `192.168.1.162`, 有线口) → 自动读出当前设置 → 改「单次上限」
+和「每日上限(0=不限)」→ 点「保存到电视」。还有一个「今日清零」。
+
+```bash
+./phone/build.sh 1.0          # 产物 phone/build/tv_guard_remote_1.0.apk
+adb install -r phone/build/tv_guard_remote_1.0.apk
+```
+
+手机和电视要在同一个局域网(手机连 Wi-Fi 那段就行, 实测手机 192.168.1.179
+能直接连电视 192.168.1.162)。
+
+### 电视端的接口 (RemoteConfigServer)
+
+看护服务活着的时候在 **8799** 端口开一个极小的 TCP 服务, 返回 `key=value` 纯文本,
+不引任何第三方库:
+
+```bash
+TOKEN=awen-tv-guard
+curl "http://192.168.1.162:8799/status?token=$TOKEN"
+curl -X POST "http://192.168.1.162:8799/config?token=$TOKEN&session=20&daily=45&cooldown=30"
+curl -X POST "http://192.168.1.162:8799/config?token=$TOKEN&word=山"   # 指定今天的字
+curl -X POST "http://192.168.1.162:8799/config?token=$TOKEN&word="     # 取消指定, 回到随机
+curl -X POST "http://192.168.1.162:8799/today/reset?token=$TOKEN"
+```
+
+`/status` 会返回 `character=`(今天的字)、`custom_word=`(家长指定的字, 空=随机)、
+`learned_today=`、`cooldown_left_ms=` 等, 手机端就是照着它显示的。
+
+`token` 对不上直接拒绝(就一串常量, 挡同网段随手乱改的东西)。改单次额度会顺带
+重新计时, 只改每日额度则只重新登记关机闹钟。
+
+## 在电脑上遥控电视 (scrcpy)
+
+`tools/tv-remote.sh` 用 [scrcpy](https://github.com/Genymobile/scrcpy) 把电视镜像到
+电脑上, 然后用鼠标键盘当遥控器。scrcpy 是 Genymobile 官方项目(Apache-2.0), 从
+Arch 官方仓库装即可:
+
+```bash
+sudo pacman -S scrcpy
+tools/tv-remote.sh                 # 自动找电视(先有线后 Wi-Fi)并启动
+tools/tv-remote.sh --max-size 1280 # 额外参数原样传给 scrcpy
+TV_SERIAL=192.168.1.168:5555 tools/tv-remote.sh   # 指定走 Wi-Fi 那台
+```
+
+遥控键位(scrcpy 官方映射, `MOD` = Alt):
+
+| 想按 | 按键 |
+|------|------|
+| 方向/确定 | `↑` `↓` `←` `→` / `Enter` |
+| 主页 / 返回 / 菜单 / 电源 | `MOD`+`h` / `MOD`+`b` / `MOD`+`m` / `MOD`+`p` |
+| 音量加 / 减 | `MOD`+`↑` / `MOD`+`↓` |
+| 最近任务 / 关屏 / 退出 | `MOD`+`s` / `MOD`+`o` / `MOD`+`q` |
+
+注意 scrcpy 的 `Esc` 发的是 `KEYCODE_ESCAPE`(不是返回), 返回要用 `MOD`+`b`;
+电视上真正的"确定"是 `DPAD_CENTER`, 而 scrcpy 只发得出 `KEYCODE_ENTER`, 有些
+界面不认 —— 这时用 `tools/tv-key.sh` 补:
+
+```bash
+tools/tv-key.sh ok        # 发 DPAD_CENTER
+tools/tv-key.sh back
+tools/tv-key.sh vol+
+tools/tv-key.sh 26        # 也可以直接给 keycode
+```
+
+实测镜像正常: 哔哩哔哩在前台时用
+`scrcpy --no-audio --no-playback --record=x.mp4 --time-limit=6` 录 6 秒, 得到
+1920x1080、2.8 MB、平均亮度 90/255 的真实画面。注意 **adb 自带的 `screencap`
+在这种状态下会返回 0 字节**(桌面上就正常), 所以要抓画面/看文字请用 scrcpy,
+要看界面文字用 `uiautomator dump`。
+
 ## 构建
 
 不依赖 Gradle, 只用 Android SDK 自带的 `aapt2` / `d8` / `zipalign` / `apksigner`:
 
 ```bash
-./build.sh            # 产物在 build/tv_boot_guard_1.0.apk
+./build.sh 1.1        # 产物在 build/tv_boot_guard_1.1.apk
 ```
 
 编译固定使用 JDK 17 (Android 需要 `android.jar` 作为 bootclasspath, JDK 27 已
@@ -108,9 +318,11 @@ BootAd: play MovieAnimation: /system/media/default_bootanimation.zip
 
 ```bash
 adb connect 192.168.1.162:5555
-adb install -r build/tv_boot_guard_1.0.apk
+adb install -r build/tv_boot_guard_1.1.apk
 adb shell appops set com.awen.tvguard SYSTEM_ALERT_WINDOW allow   # 可选, 与 targetSdk 28 双保险
 adb shell appops set com.awen.tvguard GET_USAGE_STATS allow       # 判断哔哩哔哩是否已在前台
+# 关键一步: 唤醒时让 ROM 拉起看护(而不是哔哩哔哩), 见「唤醒时不能撞上断网窗口」
+adb shell settings put system settings_startup_source_custom_pkg_key com.awen.tvguard
 adb shell am start -n com.awen.tvguard/.MainActivity              # 首次必须手动启动一次
 ```
 
@@ -122,7 +334,17 @@ adb shell am start -n com.awen.tvguard/.MainActivity              # 首次必须
 ```bash
 adb shell am broadcast -a android.intent.action.BOOT_COMPLETED    # 模拟开机(需白名单放行)
 adb shell cmd jobscheduler run -f com.awen.tvguard 2002           # 手动跑开机任务
+# 手动走一遍"等网络 -> 重启哔哩哔哩"(服务 exported=false, 只能经界面转发):
+adb shell am start -n com.awen.tvguard/.MainActivity --ez restart_bilibili true
 adb logcat -s TvGuard
+```
+
+看哔哩哔哩当前是什么状态(它设了 `FLAG_SECURE`, 截屏拿不到图, 但 UI 树能读):
+
+```bash
+adb shell 'uiautomator dump /data/local/tmp/ui.xml && cat /data/local/tmp/ui.xml' \
+  | grep -o 'text="[^"]*"' | sort -u
+# 正常: 多人在看 / 去看全集 ...    异常: 加载失败，按OK键重试或检查网络连接
 ```
 
 这台电视有两个网络身份: 有线 `90:3c:1d:29:c1:2c` 拿 192.168.1.162,

@@ -8,6 +8,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -26,11 +27,23 @@ import android.util.Log;
 public class GuardService extends Service {
     static final String EXTRA_RESET_TIMER = "reset_timer";
     static final String EXTRA_SHUTDOWN_NOW = "shutdown_now";
+    static final String EXTRA_REARM_ALARM = "rearm_alarm";
+    static final String EXTRA_RESTART_BILIBILI = "restart_bilibili";
+    static final String EXTRA_SHUTDOWN_BLOCKED = "shutdown_blocked";
+
+    /** 关机原因, 决定提示页上写什么 */
+    private static final int SHUTDOWN_SESSION = 1;
+    private static final int SHUTDOWN_DAILY = 2;
+    private static final int SHUTDOWN_COOLDOWN = 3;
+    private static final int SHUTDOWN_MANUAL = 4;
 
     private static final int NOTIFICATION_ID = 1001;
     private static final String CHANNEL_ID = "tv_guard";
     /** 每次关机尝试之间的间隔, 留给系统响应时间 */
     private static final long SHUTDOWN_RETRY_MS = 10000L;
+    /** 关机前的倒计时秒数, 提示页上每秒刷新一次 */
+    private static final int SHUTDOWN_COUNTDOWN_SECONDS = 10;
+    private static final long COUNTDOWN_STEP_MS = 1000L;
     private static final int MAX_SHUTDOWN_ATTEMPTS = 3;
     /** 每隔这么多个 tick 重新登记一次持久化任务(5 秒 × 60 = 5 分钟) */
     private static final int REARM_JOB_EVERY_TICKS = 60;
@@ -40,6 +53,10 @@ public class GuardService extends Service {
     private static final long HEARTBEAT_STALE_MS = 90_000L;
     /** 单次 tick 允许计入的最大时长, 超过说明进程被挂起过 */
     private static final long MAX_TICK_GAP_MS = Config.TICK_INTERVAL_MS * 3;
+    /** 没声音连续这么久, 就认为这一集播完了 */
+    private static final long SILENCE_GRACE_MS = 20_000L;
+    /** 等一集最多等这么久, 免得一直看下去 */
+    private static final long EPISODE_GRACE_MAX_MS = 20 * 60_000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
@@ -57,6 +74,35 @@ public class GuardService extends Service {
     private int tickCount = 0;
     private int standbyTicks = 0;
     private boolean shuttingDown = false;
+    /** 最近一次观察到断网的墙钟时刻, 0 表示当前有网 */
+    private long offlineSinceWall = 0;
+    /** 关机提示页上正在显示的话(不含倒计时) */
+    private String currentNotice = null;
+    /** 倒计时还剩几秒, 每秒往提示页上刷一次, 顺便把它顶回前台 */
+    private int countdownLeft = 0;
+    private final Runnable countdownStep = new Runnable() {
+        @Override
+        public void run() {
+            if (!shuttingDown) {
+                return;
+            }
+            countdownLeft--;
+            if (countdownLeft <= 0) {
+                attemptShutdown(1);
+                return;
+            }
+            showCountdownNotice();
+            handler.postDelayed(this, COUNTDOWN_STEP_MS);
+        }
+    };
+    /** 正在播视频(有声音) */
+    private boolean playbackActive = false;
+    /** 连续没声音的起点, 0 表示现在有声音 */
+    private long silentSince = 0;
+    /** 到点了但在等这一集播完 */
+    private boolean waitingEpisodeEnd = false;
+    private long waitingSince = 0;
+    private int waitingReason = 0;
 
     public static void start(Context context) {
         startService(context, new Intent(context, GuardService.class));
@@ -65,6 +111,15 @@ public class GuardService extends Service {
     /** 给界面按钮用的指令入口。 */
     static void sendCommand(Context context, String extraKey) {
         startService(context, new Intent(context, GuardService.class).putExtra(extraKey, true));
+    }
+
+    /**
+     * 家长手机改了额度之后走的入口。
+     * 单次额度变了要重新计时(否则从 30 分调到 5 分时会立刻关机), 只改每日额度则
+     * 只重新登记关机闹钟。
+     */
+    static void onLimitsChanged(Context context, boolean sessionChanged) {
+        sendCommand(context, sessionChanged ? EXTRA_RESET_TIMER : EXTRA_REARM_ALARM);
     }
 
     private static void startService(Context context, Intent intent) {
@@ -83,6 +138,14 @@ public class GuardService extends Service {
         lastTickAt = SystemClock.elapsedRealtime();
         BootJobScheduler.ensureAll(this);
         restoreTimerIfFresh();
+        // 唤醒时 ROM 要拉起的应用必须是看护, 否则哔哩哔哩又会在断网窗口里被冷启动
+        StartupSource.check(this);
+        RemoteConfigServer.get().start(this);
+        if (!NetStatus.isOnline(this)) {
+            // 服务起来时就没网: 从现在开始算断网窗口, 后面网络通了要检查哔哩哔哩
+            offlineSinceWall = System.currentTimeMillis();
+            Log.i(Config.TAG, "服务启动时网络未就绪(" + NetStatus.describe(this) + ")");
+        }
         handler.post(tick);
     }
 
@@ -93,7 +156,20 @@ public class GuardService extends Service {
                 resetTimer("手动重新计时");
             }
             if (intent.getBooleanExtra(EXTRA_SHUTDOWN_NOW, false)) {
-                beginShutdown();
+                beginShutdown(SHUTDOWN_MANUAL);
+            }
+            if (intent.getBooleanExtra(EXTRA_SHUTDOWN_BLOCKED, false)) {
+                // 唤醒时不允许看(今日用完 / 还没到间隔), 提示一句再待机
+                beginShutdown(DailyUsage.isExhausted(this) ? SHUTDOWN_DAILY : SHUTDOWN_COOLDOWN);
+            }
+            if (intent.getBooleanExtra(EXTRA_REARM_ALARM, false) && countingSince != 0) {
+                // 改了额度, 重新登记关机闹钟
+                scheduleDeadlineAlarm();
+            }
+            if (intent.getBooleanExtra(EXTRA_RESTART_BILIBILI, false)) {
+                // 调试用: 手动走一遍"等网络 -> 重启哔哩哔哩"
+                Log.i(Config.TAG, "收到手动重启哔哩哔哩指令");
+                BilibiliLauncher.restartDelayed(this);
             }
         }
         return START_STICKY;
@@ -102,6 +178,7 @@ public class GuardService extends Service {
     @Override
     public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        RemoteConfigServer.get().stop();
         super.onDestroy();
     }
 
@@ -114,6 +191,9 @@ public class GuardService extends Service {
         long now = SystemClock.elapsedRealtime();
         long delta = now - lastTickAt;
         lastTickAt = now;
+
+        trackNetwork();
+        trackPlayback();
 
         if (shuttingDown) {
             return;
@@ -131,9 +211,59 @@ public class GuardService extends Service {
                 standbyTicks >= WAKE_MIN_STANDBY_TICKS || delta > MAX_TICK_GAP_MS;
         standbyTicks = 0;
         if (resumedFromStandby) {
-            Log.i(Config.TAG, "电视从待机唤醒, 重新计时并拉起哔哩哔哩");
             resetTimer("计时复位");
-            BilibiliLauncher.launchDelayed(this);
+            String block = PlayGate.blockReason(this);
+            if (block != null) {
+                Log.i(Config.TAG, "电视从待机唤醒, 但现在不能看: " + oneLine(block));
+                beginShutdown(DailyUsage.isExhausted(this) ? SHUTDOWN_DAILY : SHUTDOWN_COOLDOWN);
+                return;
+            }
+            // 唤醒时 ROM 会在网卡重连之前 1 秒就把哔哩哔哩拉起来, 那一次必定
+            // 拿到"没网", 所以要等网络就绪后重启它, 而不是简单拉到前台。
+            Log.i(Config.TAG, "电视从待机唤醒, 重新计时并在网络就绪后拉起哔哩哔哩");
+            BilibiliLauncher.restartDelayed(this);
+            return;
+        }
+
+        // 到点了但在等这一集播完: 停在这里, 不再计时也不再算新的一轮
+        if (waitingEpisodeEnd) {
+            continueWaitingForEpisode(now);
+            return;
+        }
+
+        // 在认今天的字: 认字这段时间不算看电视, 也不触发关机
+        if (StudyWords.pendingToday(this)) {
+            if (countingSince != 0) {
+                resetTimer("在认字, 暂停计时");
+            }
+            publishStatus("正在认字: " + StudyWords.today(this));
+            // 家长可能在孩子正看着的时候换了字, 那就把认字页顶到前面来
+            if (ForegroundApp.isForeground(this, Config.BILIBILI_PACKAGE)) {
+                Log.i(Config.TAG, "还没认今天的字, 把认字页叫到前面");
+                MainActivity.bringUp(this);
+            }
+            return;
+        }
+
+        // 只有真正进到哔哩哔哩里才计时: 看护自己的页面、VIDAA 桌面、设置界面都不算
+        if (!ForegroundApp.isForeground(this, Config.BILIBILI_PACKAGE)) {
+            if (countingSince != 0) {
+                resetTimer("离开哔哩哔哩, 暂停计时");
+            }
+            publishStatus("未在哔哩哔哩, 不计时");
+            return;
+        }
+
+        // 每日累计: 只算真正亮屏的时间。单次 tick 超过阈值说明进程被挂起过, 按上限截断
+        DailyUsage.addMs(this, Math.min(delta, MAX_TICK_GAP_MS));
+        if (DailyUsage.isExhausted(this)) {
+            Log.i(Config.TAG, "今日累计 " + Formats.duration(DailyUsage.usedMs(this))
+                    + " 达到上限");
+            if (shouldWaitForEpisode()) {
+                startWaitingForEpisode(now, SHUTDOWN_DAILY);
+            } else {
+                beginShutdown(SHUTDOWN_DAILY);
+            }
             return;
         }
 
@@ -143,9 +273,123 @@ public class GuardService extends Service {
         long awakeMs = now - countingSince;
         long limitMs = Prefs.limitMinutes(this) * 60_000L;
         publishStatus(awakeMs, limitMs);
+
+        // 到点了但孩子正在看: 让他把这一集看完再提醒, 不然中途掐掉体验很差
         if (awakeMs >= limitMs) {
-            Log.i(Config.TAG, "已开机 " + awakeMs / 60_000 + " 分钟, 达到阈值, 执行关机");
-            beginShutdown();
+            Log.i(Config.TAG, "已开机 " + awakeMs / 60_000 + " 分钟, 达到阈值");
+            if (shouldWaitForEpisode()) {
+                startWaitingForEpisode(now, SHUTDOWN_SESSION);
+            } else {
+                beginShutdown(SHUTDOWN_SESSION);
+            }
+        }
+    }
+
+    /**
+     * 还在播就等它播完: 判断依据是"哔哩哔哩正在前台 + 有音频在播"。
+     * 音频是 {@link AudioManager#isMusicActive()}, 拿不到具体剧集信息, 但足够区分
+     * "正在看" 和 "这一集已经结束/停了"。
+     */
+    private boolean shouldWaitForEpisode() {
+        return playbackActive
+                && ForegroundApp.isForeground(this, Config.BILIBILI_PACKAGE);
+    }
+
+    /** 每 tick 看一次有没有音频在播(哔哩哔哩播视频时会占住媒体流)。 */
+    private void trackPlayback() {
+        AudioManager audioManager = getSystemService(AudioManager.class);
+        boolean active = audioManager != null && audioManager.isMusicActive();
+        long now = SystemClock.elapsedRealtime();
+        if (active) {
+            if (!playbackActive) {
+                Log.i(Config.TAG, "检测到哔哩哔哩开始播放");
+            }
+            playbackActive = true;
+            silentSince = 0L;
+            return;
+        }
+        if (playbackActive) {
+            Log.i(Config.TAG, "音频停了, 开始记静音时间");
+        }
+        playbackActive = false;
+        if (silentSince == 0L) {
+            silentSince = now;
+        }
+    }
+
+    private void startWaitingForEpisode(long now, int reason) {
+        waitingEpisodeEnd = true;
+        waitingSince = now;
+        waitingReason = reason;
+        Log.i(Config.TAG, "这一集还在播, 等播完再提醒");
+        publishStatus("到点了, 等这一集播完就关机");
+        // 等的过程里进程要是被 ROM 收掉, 闹钟得把服务拉回来
+        AlarmManager alarmManager = getSystemService(AlarmManager.class);
+        if (alarmManager != null) {
+            alarmManager.setExact(AlarmManager.ELAPSED_REALTIME,
+                    now + 60_000L, buildAlarmIntent());
+        }
+    }
+
+    private void continueWaitingForEpisode(long now) {
+        long silentFor = silentSince == 0 ? 0L : now - silentSince;
+        boolean episodeFinished = !playbackActive && silentFor >= SILENCE_GRACE_MS;
+        boolean graceOver = now - waitingSince >= EPISODE_GRACE_MAX_MS;
+        if (!episodeFinished && !graceOver) {
+            publishStatus("到点了, 等这一集播完就关机");
+            AlarmManager alarmManager = getSystemService(AlarmManager.class);
+            if (alarmManager != null) {
+                alarmManager.setExact(AlarmManager.ELAPSED_REALTIME,
+                        now + 60_000L, buildAlarmIntent());
+            }
+            return;
+        }
+        Log.i(Config.TAG, episodeFinished
+                ? "这一集播完了(静音 " + silentFor / 1000 + " 秒), 开始提醒并关机"
+                : "等太久了, 直接提醒并关机");
+        waitingEpisodeEnd = false;
+        beginShutdown(waitingReason == 0 ? SHUTDOWN_SESSION : waitingReason);
+    }
+
+    private static String oneLine(String text) {
+        return text.replace('\n', ' ');
+    }
+
+    /**
+     * 盯着网络状态。
+     *
+     * 如果哔哩哔哩是在断网那几秒里被起来的(待机唤醒时 ROM 就是这么干的), 它会把
+     * "没网"缓存下来不再自查, 停在网络错误页。所以网络一生效就换进程重启它一次。
+     */
+    private void trackNetwork() {
+        boolean online = NetStatus.isOnline(this);
+        if (!online) {
+            if (offlineSinceWall == 0) {
+                offlineSinceWall = System.currentTimeMillis();
+                Log.i(Config.TAG, "网络断开(" + NetStatus.describe(this) + ")");
+            }
+            return;
+        }
+        if (offlineSinceWall == 0) {
+            return;
+        }
+        long offlineAt = offlineSinceWall;
+        offlineSinceWall = 0;
+        long recoveredAt = System.currentTimeMillis();
+        Log.i(Config.TAG, "网络恢复(" + NetStatus.describe(this) + "), 断了 "
+                + (recoveredAt - offlineAt) / 1000 + " 秒");
+        if (DailyUsage.isExhausted(this)) {
+            return;
+        }
+        // 只在"断网窗口内起来"的哔哩哔哩才需要救: 早了(在断网前就在前台)不用管,
+        // 晚了(网络恢复后我们才拉起来的)说明它是带着网启动的, 也不用管。
+        // 前面留一个 tick 的宽容: 我们察觉断网本身就会晚几秒。
+        long foregroundAt = ForegroundApp.lastForegroundWall(this, Config.BILIBILI_PACKAGE);
+        boolean startedOffline = foregroundAt >= offlineAt - Config.TICK_INTERVAL_MS
+                && foregroundAt <= recoveredAt;
+        if (startedOffline) {
+            Log.i(Config.TAG, "哔哩哔哩是在断网期间起来的, 重启它一次");
+            BilibiliLauncher.restartDelayed(this);
         }
     }
 
@@ -155,6 +399,8 @@ public class GuardService extends Service {
      */
     private void rearmJobsIfDue() {
         tickCount++;
+        StartupSource.checkIfDue(this);
+        CloudSync.syncIfDue(this);
         if (tickCount % REARM_JOB_EVERY_TICKS == 0) {
             BootJobScheduler.ensureAll(this);
         }
@@ -186,7 +432,9 @@ public class GuardService extends Service {
             return;
         }
         long now = SystemClock.elapsedRealtime();
-        if (now - Prefs.lastTickElapsed(this) > HEARTBEAT_STALE_MS) {
+        long heartbeatAge = now - Prefs.lastTickElapsed(this);
+        // 负数说明期间重启过(elapsedRealtime 归零重算), 同样按"断了"处理
+        if (heartbeatAge < 0 || heartbeatAge > HEARTBEAT_STALE_MS) {
             Log.i(Config.TAG, "上次计时被中断, 重新开始");
             Prefs.setCountStartedElapsed(this, 0);
             return;
@@ -203,6 +451,11 @@ public class GuardService extends Service {
             return;
         }
         long triggerAt = countingSince + Prefs.limitMinutes(this) * 60_000L;
+        // 每日额度可能比本次单次额度更早到, 两个都登记上, 取先到的那个
+        long dailyRemaining = DailyUsage.remainingMs(this);
+        if (dailyRemaining >= 0) {
+            triggerAt = Math.min(triggerAt, SystemClock.elapsedRealtime() + dailyRemaining);
+        }
         alarmManager.setExact(AlarmManager.ELAPSED_REALTIME, triggerAt, buildAlarmIntent());
     }
 
@@ -218,12 +471,54 @@ public class GuardService extends Service {
                 new Intent(this, GuardAlarmReceiver.class), PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    private void beginShutdown() {
+    private void beginShutdown(int reason) {
         if (shuttingDown) {
             return;
         }
         shuttingDown = true;
-        attemptShutdown(1);
+        // 拉起流程要是还在跑, 会把提示页顶掉, 先取消
+        BilibiliLauncher.cancel();
+        if (reason == SHUTDOWN_SESSION) {
+            // 这一轮看完了: 开始计时"休息间隔", 下次唤醒先看间隔够不够
+            PlayGate.startCooldown(this);
+        }
+        final String notice = buildNotice(reason);
+        currentNotice = notice;
+        Log.i(Config.TAG, "提示小孩: " + oneLine(notice));
+        publishStatus(oneLine(notice));
+        // 先倒计时再关机, 免得小孩只看到屏幕一黑
+        countdownLeft = SHUTDOWN_COUNTDOWN_SECONDS;
+        showCountdownNotice();
+        handler.postDelayed(countdownStep, COUNTDOWN_STEP_MS);
+    }
+
+    /** 提示页文字 = 关机原因 + 剩余秒数, 每秒刷一次 */
+    private void showCountdownNotice() {
+        NoticeActivity.show(this, currentNotice + "\n\n" + countdownLeft + " 秒后关机");
+    }
+
+    private String buildNotice(int reason) {
+        if (reason == SHUTDOWN_DAILY) {
+            return "今天的时间已经用完啦\n\n明天再来吧\n（每天 0 点自动重置）";
+        }
+        if (reason == SHUTDOWN_COOLDOWN) {
+            return "休息一下\n\n还要等 " + Formats.duration(PlayGate.cooldownRemainingMs(this))
+                    + " 才能再看";
+        }
+        if (reason == SHUTDOWN_MANUAL) {
+            return "电视看护\n\n正在关机";
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("这一轮看够 ").append(Prefs.limitMinutes(this)).append(" 分钟啦\n\n");
+        int cooldown = Prefs.cooldownMinutes(this);
+        if (cooldown > 0) {
+            sb.append("休息 ").append(cooldown).append(" 分钟再来吧\n\n");
+        }
+        long remaining = DailyUsage.remainingMs(this);
+        if (remaining >= 0) {
+            sb.append("今天还可以看 ").append(Formats.duration(remaining));
+        }
+        return sb.toString();
     }
 
     private void attemptShutdown(final int attempt) {
@@ -237,12 +532,14 @@ public class GuardService extends Service {
                     publishStatus("已关机, 等待下次开机");
                     return;
                 }
-                if (attempt >= MAX_SHUTDOWN_ATTEMPTS) {
-                    Log.w(Config.TAG, "三种方式都没能关掉电视, 稍后重新计时");
-                    resetTimer("重新计时");
-                    shuttingDown = false;
-                    return;
-                }
+            if (attempt >= MAX_SHUTDOWN_ATTEMPTS) {
+                Log.w(Config.TAG, "三种方式都没能关掉电视, 稍后重新计时");
+                currentNotice = null;
+                NoticeActivity.hide();
+                resetTimer("重新计时");
+                shuttingDown = false;
+                return;
+            }
                 attemptShutdown(attempt + 1);
             }
         }, SHUTDOWN_RETRY_MS);
@@ -263,7 +560,9 @@ public class GuardService extends Service {
     }
 
     private void publishStatus(long awakeMs, long limitMs) {
-        String text = "已开机 " + formatDuration(awakeMs) + " / 阈值 " + formatDuration(limitMs);
+        String text = "本次 " + Formats.duration(awakeMs) + "/" + Formats.duration(limitMs)
+                + " · 今日 " + Formats.duration(DailyUsage.usedMs(this))
+                + "/" + DailyUsage.limitText(this);
         Prefs.setStatus(this, text);
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager != null) {
@@ -277,12 +576,6 @@ public class GuardService extends Service {
         if (manager != null) {
             manager.notify(NOTIFICATION_ID, buildNotification(text));
         }
-    }
-
-    private static String formatDuration(long millis) {
-        long totalSeconds = millis / 1000;
-        return String.format(java.util.Locale.getDefault(), "%d分%02d秒",
-                totalSeconds / 60, totalSeconds % 60);
     }
 
     private boolean isInteractive() {

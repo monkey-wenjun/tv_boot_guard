@@ -8,6 +8,7 @@ package com.awen.tvguard;
  */
 final class Config {
     static final String TAG = "TvGuard";
+    static final String PACKAGE_NAME = "com.awen.tvguard";
 
     /** 哔哩哔哩电视版(云视听小电视) */
     static final String BILIBILI_PACKAGE = "com.xiaodianshi.tv.yst";
@@ -26,8 +27,34 @@ final class Config {
     static final String KEY_BOOT_SESSION = "boot_session";
     static final String KEY_COUNT_STARTED_ELAPSED = "count_started_elapsed";
     static final String KEY_LAST_TICK_ELAPSED = "last_tick_elapsed";
+    static final String KEY_DAILY_LIMIT_MINUTES = "daily_limit_minutes";
+    static final String KEY_DAILY_USED_MS = "daily_used_ms";
+    static final String KEY_DAILY_DATE = "daily_date";
+    static final String KEY_COOLDOWN_MINUTES = "cooldown_minutes";
+    static final String KEY_COOLDOWN_UNTIL_WALL = "cooldown_until_wall";
+    static final String KEY_STUDY_LEARNED_DATE = "study_learned_date";
+    static final String KEY_STUDY_CUSTOM_DATE = "study_custom_date";
+    static final String KEY_STUDY_CUSTOM_WORD = "study_custom_word";
+    static final String KEY_STUDY_WAIT_SECONDS = "study_wait_seconds";
+    static final String KEY_CLOUD_URL = "cloud_url";
+    static final String KEY_CLOUD_TOKEN = "cloud_token";
+    static final String KEY_CLOUD_VERSION = "cloud_version";
 
     static final int DEFAULT_LIMIT_MINUTES = 15;
+    /** 每天累计最多看多久, 0 表示不限 */
+    static final int DEFAULT_DAILY_LIMIT_MINUTES = 30;
+    /** 两次观看之间至少间隔多久(分钟), 0 表示不限制 */
+    static final int DEFAULT_COOLDOWN_MINUTES = 30;
+    /** 认字页"我学会啦"按钮要等多少秒才能点(家长可改, 0 = 不用等) */
+    static final int DEFAULT_STUDY_WAIT_SECONDS = 60;
+
+    /** 屏幕提醒里显示的名字 */
+    static final String WATCHER_NAME = "小宇";
+
+    /** 手机 App 通过局域网改设置的端口 */
+    static final int REMOTE_PORT = 8799;
+    /** 简易口令, 免得同一局域网里别的设备随手就能改 */
+    static final String REMOTE_TOKEN = "awen-tv-guard";
 
     /**
      * targetSdk 固定为 28 (见 AndroidManifest.xml)。

@@ -51,6 +51,113 @@ final class Prefs {
         prefs(context).edit().putLong(Config.KEY_LAST_TICK_ELAPSED, elapsed).apply();
     }
 
+    /** 每日累计上限(分钟), 0 表示不限 */
+    static int dailyLimitMinutes(Context context) {
+        return prefs(context).getInt(Config.KEY_DAILY_LIMIT_MINUTES,
+                Config.DEFAULT_DAILY_LIMIT_MINUTES);
+    }
+
+    static void setDailyLimitMinutes(Context context, int minutes) {
+        prefs(context).edit().putInt(Config.KEY_DAILY_LIMIT_MINUTES, minutes).apply();
+    }
+
+    /** 今日已累计的亮屏时长(毫秒), 跨天由 DailyUsage 负责清零 */
+    static long dailyUsedMs(Context context) {
+        return prefs(context).getLong(Config.KEY_DAILY_USED_MS, 0L);
+    }
+
+    static void setDailyUsedMs(Context context, long millis) {
+        prefs(context).edit().putLong(Config.KEY_DAILY_USED_MS, millis).apply();
+    }
+
+    /** 累计值所属的本地日期(yyyy-MM-dd) */
+    static String dailyDate(Context context) {
+        return prefs(context).getString(Config.KEY_DAILY_DATE, "");
+    }
+
+    static void setDailyDate(Context context, String date) {
+        prefs(context).edit().putString(Config.KEY_DAILY_DATE, date).apply();
+    }
+
+    /** 两次观看之间的最小间隔(分钟), 0 表示不限制 */
+    static int cooldownMinutes(Context context) {
+        return prefs(context).getInt(Config.KEY_COOLDOWN_MINUTES, Config.DEFAULT_COOLDOWN_MINUTES);
+    }
+
+    static void setCooldownMinutes(Context context, int minutes) {
+        prefs(context).edit().putInt(Config.KEY_COOLDOWN_MINUTES, minutes).apply();
+    }
+
+    /** 这次休息到什么时候(墙钟毫秒), 0 表示不在休息 */
+    static long cooldownUntilWall(Context context) {
+        return prefs(context).getLong(Config.KEY_COOLDOWN_UNTIL_WALL, 0L);
+    }
+
+    static void setCooldownUntilWall(Context context, long wallMillis) {
+        prefs(context).edit().putLong(Config.KEY_COOLDOWN_UNTIL_WALL, wallMillis).apply();
+    }
+
+    /** 最近一次"认完字"的日期(yyyy-MM-dd), 当天不再拦 */
+    static String studyLearnedDate(Context context) {
+        return prefs(context).getString(Config.KEY_STUDY_LEARNED_DATE, "");
+    }
+
+    static void setStudyLearnedDate(Context context, String date) {
+        prefs(context).edit().putString(Config.KEY_STUDY_LEARNED_DATE, date).apply();
+    }
+
+    /** 家长在手机上指定的字 + 它属于哪一天(0/空 = 没指定, 用系统随机) */
+    static String studyCustomDate(Context context) {
+        return prefs(context).getString(Config.KEY_STUDY_CUSTOM_DATE, "");
+    }
+
+    static String studyCustomWord(Context context) {
+        return prefs(context).getString(Config.KEY_STUDY_CUSTOM_WORD, "");
+    }
+
+    static void setStudyCustom(Context context, String date, String word) {
+        prefs(context).edit()
+                .putString(Config.KEY_STUDY_CUSTOM_DATE, date)
+                .putString(Config.KEY_STUDY_CUSTOM_WORD, word)
+                .apply();
+    }
+
+    /** "我学会啦"要等多少秒才能点 */
+    static int studyWaitSeconds(Context context) {
+        return prefs(context).getInt(Config.KEY_STUDY_WAIT_SECONDS,
+                Config.DEFAULT_STUDY_WAIT_SECONDS);
+    }
+
+    static void setStudyWaitSeconds(Context context, int seconds) {
+        prefs(context).edit().putInt(Config.KEY_STUDY_WAIT_SECONDS, seconds).apply();
+    }
+
+    /** 云端配置服务的地址(空 = 不用云端) */
+    static String cloudUrl(Context context) {
+        return prefs(context).getString(Config.KEY_CLOUD_URL, "");
+    }
+
+    /** 电视这条设备的口令 */
+    static String cloudToken(Context context) {
+        return prefs(context).getString(Config.KEY_CLOUD_TOKEN, "");
+    }
+
+    static void setCloud(Context context, String url, String token) {
+        prefs(context).edit()
+                .putString(Config.KEY_CLOUD_URL, url == null ? "" : url.trim())
+                .putString(Config.KEY_CLOUD_TOKEN, token == null ? "" : token.trim())
+                .apply();
+    }
+
+    /** 已经应用过的云端配置版本, 用来判断要不要重新应用 */
+    static int cloudVersion(Context context) {
+        return prefs(context).getInt(Config.KEY_CLOUD_VERSION, -1);
+    }
+
+    static void setCloudVersion(Context context, int version) {
+        prefs(context).edit().putInt(Config.KEY_CLOUD_VERSION, version).apply();
+    }
+
     private static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences(Config.PREFS_NAME, Context.MODE_PRIVATE);
     }

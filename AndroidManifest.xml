@@ -10,7 +10,14 @@
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- 查询网络状态: 少了它 ConnectivityManager 会直接抛 SecurityException -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 手机 App 通过局域网接口改设置 -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- 哔哩哔哩在断网窗口里冷启动后会一直停在网络错误页, 只能杀掉进程重来;
+         这个权限是 normal 级安装即授予, 但只杀得掉后台进程 -->
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <!-- 判断哔哩哔哩是否已在前台; 安装后用 appops 授予 -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
 
@@ -22,11 +29,13 @@
     <application
         android:label="电视看护"
         android:debuggable="true"
+        android:usesCleartextTraffic="true"
         android:allowBackup="false">
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
             android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -34,6 +43,14 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 到点提示页: 全屏一句话, 没有按钮 -->
+        <activity
+            android:name=".NoticeActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
 
         <receiver
             android:name=".BootReceiver"

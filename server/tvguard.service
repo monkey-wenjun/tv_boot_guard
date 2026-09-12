@@ -1,0 +1,22 @@
+[Unit]
+Description=TvGuard cloud config service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tvguard
+Group=tvguard
+EnvironmentFile=/etc/tvguard.env
+ExecStart=/opt/tvguard/tvguard-server
+Restart=always
+RestartSec=3
+StateDirectory=tvguard
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/tvguard
+
+[Install]
+WantedBy=multi-user.target

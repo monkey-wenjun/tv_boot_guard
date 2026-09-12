@@ -1,0 +1,10 @@
+[package]
+name = "tv-remote"
+version = "0.1.0"
+edition = "2021"
+
+[profile.release]
+opt-level = 2
+
+[dependencies]
+eframe = { version = "0.32", default-features = false, features = ["glow", "wayland", "x11", "default_fonts"] }

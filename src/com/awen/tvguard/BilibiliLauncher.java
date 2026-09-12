@@ -1,66 +1,246 @@
 package com.awen.tvguard;
 
+import android.app.ActivityManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 
 /**
- * 开机后把哔哩哔哩电视版拉到前台。
+ * 把哔哩哔哩拉到前台, 并且保证它是在"网络就绪之后"才启动的那个进程。
  *
- * 刚开机时电视还在初始化, 立刻启动容易失败, 所以延迟
- * {@link Config#LAUNCH_DELAY_MS} 再启动。延迟任务挂在主线程 Handler 上,
- * 由同进程的常驻前台服务保证进程不会被回收。
+ * 为什么必须卡网络: 哔哩哔哩启动时只读一次网络状态并缓存下来。电视从待机唤醒
+ * 时网卡会先断 5~6 秒再重连(实测 09:34:52 唤醒, 09:34:58.2 才恢复), 而 ROM 在
+ * 唤醒后 1 秒就把它拉起来了, 于是它停在"加载失败, 按OK键重试或检查网络连接",
+ * 之后网络回来了也不会自己刷新。实测重新投递 MAIN intent 没用(singleTask 只走
+ * onNewIntent, 只重跑 splash), 只有换进程才行。
+ *
+ * 所以策略是:
+ *   1. 网络没就绪先等(最长 {@link #NETWORK_WAIT_MS}), 等不到也照拉, 不能把电视
+ *      一直晾在桌面上;
+ *   2. 拉起之后网络才就绪 → 说明当初是"没网启动", 重启一次进程;
+ *   3. 唤醒场景直接走重启 —— ROM 必定赶在网络上把哔哩哔哩拉起来。
+ *
+ * 重启手段: 先把桌面叫到前台让哔哩哔哩变成后台进程, 再用
+ * {@link ActivityManager#killBackgroundProcesses} 杀掉(这个 API 只杀得掉后台
+ * 进程), 最后重新拉起。屏幕上会闪一下桌面, 但这是普通应用唯一能让另一个应用
+ * "重新读一次网络"的办法。
  */
 final class BilibiliLauncher {
+    /** 轮询间隔 */
+    private static final long TICK_MS = 2000L;
     /**
-     * 开机后分几次尝试拉起。电视启动过程中桌面会把前台抢回去, 只试一次通常会被顶掉,
-     * 所以这里退避重试; 每次重试前先确认哔哩哔哩是不是已经在前台, 在前台就收手。
-     * 实测只看前 60 秒不够(遇到过 4 次都被桌面抢走的情况), 因此把窗口拉到约 2 分半。
+     * 网络"稳定就绪"要连续观察这么久。ROM 恢复时会先配一次网卡、再清掉重配,
+     * 中间有一瞬间 NET_CAPABILITY_VALIDATED 会亮(实测早 3.5 秒), 只查一次会被骗。
      */
-    private static final long[] RETRY_DELAYS_MS = {
-            8000L, 12000L, 18000L, 25000L, 30000L, 45000L,
-    };
+    private static final long NETWORK_SETTLE_MS = 3000L;
+    /** 最多等多久网络 */
+    private static final long NETWORK_WAIT_MS = 120_000L;
+    /** 整个流程的总时限, 兜底防止一直在后台转 */
+    private static final long OVERALL_LIMIT_MS = 300_000L;
+    /** 叫起桌面之后, 等它真正切到前台 */
+    private static final long HOME_SETTLE_MS = 700L;
+    /** 进程被杀之后再拉起的间隔 */
+    private static final long RELAUNCH_DELAY_MS = 800L;
+    /** 重启之后要等它冷启动完, 这段时间别急着判定前台 */
+    private static final long AFTER_RESTART_SETTLE_MS = 8000L;
 
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
 
-    /** 防止重复进入拉起流程(开机广播和持久化任务可能几乎同时到达) */
-    private static boolean launching = false;
+    /** 是否已有流程在跑(开机广播和持久化任务可能几乎同时到达) */
+    private static boolean running = false;
+    /** 别在关机的提示页还挂在前面时把哔哩哔哩又抢到前台 */
+    private static boolean canceled = false;
+    /** 唤醒/补偿场景: 即使它已经在前台, 也要重启一次 */
+    private static boolean restartMode = false;
+    private static boolean launched = false;
+    private static boolean launchedOnline = false;
+    /** 认字页已经叫起来过没有(开机时没人会主动显示它) */
+    private static boolean gateShown = false;
+    private static long startedAtElapsed = 0L;
+    private static long onlineSinceElapsed = 0L;
 
     private BilibiliLauncher() {
     }
 
+    /** 开机场景: 等网络就绪后把哔哩哔哩拉起来。 */
     static void launchDelayed(Context context) {
-        if (launching) {
-            Log.i(Config.TAG, "已有拉起流程在进行, 忽略本次请求");
-            return;
-        }
-        launching = true;
-        // 用匿名内部类而不是 lambda: 本项目以 android.jar 作为 bootclasspath,
-        // 其中没有 java.lang.invoke.LambdaMetafactory, javac 无法编译 lambda。
-        scheduleAttempt(context.getApplicationContext(), 0);
+        start(context.getApplicationContext(), false);
     }
 
-    private static void scheduleAttempt(final Context context, final int attempt) {
+    /** 唤醒/网络恢复场景: 等网络就绪后重启哔哩哔哩进程。 */
+    static void restartDelayed(Context context) {
+        start(context.getApplicationContext(), true);
+    }
+
+    private static synchronized void start(final Context context, boolean restart) {
+        canceled = false;
+        if (running) {
+            if (restart && !restartMode) {
+                restartMode = true;
+                launched = false;
+                launchedOnline = false;
+                Log.i(Config.TAG, "已有流程在跑, 升级为重启模式");
+            } else {
+                Log.i(Config.TAG, "已有拉起流程在进行, 忽略本次请求");
+            }
+            return;
+        }
+        running = true;
+        restartMode = restart;
+        launched = false;
+        launchedOnline = false;
+        gateShown = false;
+        onlineSinceElapsed = 0L;
+        startedAtElapsed = SystemClock.elapsedRealtime();
+        Log.i(Config.TAG, (restart ? "准备重启" : "准备拉起") + "哔哩哔哩, 当前网络: "
+                + NetStatus.describe(context));
+        schedule(context, 0L);
+    }
+
+    private static void schedule(final Context context, long delayMs) {
         MAIN_HANDLER.postDelayed(new Runnable() {
             @Override
             public void run() {
-                if (ForegroundApp.isForeground(context, Config.BILIBILI_PACKAGE)) {
-                    Log.i(Config.TAG, "哔哩哔哩已在前台, 停止重试");
-                    launching = false;
+                step(context);
+            }
+        }, delayMs);
+    }
+
+    /** 关机流程开始时调用: 停掉还没跑完的重试, 别把提示页顶掉。 */
+    static synchronized void cancel() {
+        canceled = true;
+        running = false;
+    }
+
+    private static void step(Context context) {
+        if (canceled) {
+            Log.i(Config.TAG, "拉起流程已取消");
+            return;
+        }
+        if (StudyWords.pendingToday(context)) {
+            // 每天的第一个字还没认: 先把认字页摆到前面, 认完才给看
+            if (!gateShown) {
+                gateShown = true;
+                Log.i(Config.TAG, "今天的字(" + StudyWords.today(context) + ")还没认, 先显示认字页");
+                Intent gate = new Intent(context, MainActivity.class);
+                gate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                try {
+                    context.startActivity(gate);
+                } catch (Exception e) {
+                    Log.w(Config.TAG, "显示认字页失败", e);
+                }
+            }
+            schedule(context, TICK_MS);
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (DailyUsage.isExhausted(context)) {
+            Log.i(Config.TAG, "今日额度已用完, 不拉起哔哩哔哩");
+            finish();
+            return;
+        }
+        boolean online = NetStatus.isOnline(context);
+        if (online) {
+            if (onlineSinceElapsed == 0L) {
+                onlineSinceElapsed = now;
+            }
+        } else {
+            onlineSinceElapsed = 0L;
+        }
+        boolean networkStable = onlineSinceElapsed != 0L
+                && now - onlineSinceElapsed >= NETWORK_SETTLE_MS;
+        boolean networkReady = networkStable || now - startedAtElapsed >= NETWORK_WAIT_MS;
+        boolean foreground = ForegroundApp.isForeground(context, Config.BILIBILI_PACKAGE);
+
+        if (!networkReady) {
+            Log.i(Config.TAG, "网络还没稳定就绪(" + NetStatus.describe(context) + "), 再等等");
+            schedule(context, TICK_MS);
+            return;
+        }
+
+        if (!launched) {
+            // 重启模式一律先回桌面再杀进程: killBackgroundProcesses 只杀得掉后台
+            // 进程, 而它可能正卡在最前面(那种情况靠 onNewIntent 是救不回来的)
+            if (restartMode) {
+                restartProcess(context);
+                schedule(context, AFTER_RESTART_SETTLE_MS);
+            } else {
+                launchNow(context);
+                schedule(context, TICK_MS);
+            }
+            launched = true;
+            launchedOnline = networkStable;
+            return;
+        }
+
+        // 当初是"没网启动"的兜底拉起, 现在网络来了, 换进程重来一次
+        if (!launchedOnline && networkStable) {
+            Log.i(Config.TAG, "网络已就绪, 重启之前无网启动的哔哩哔哩");
+            restartProcess(context);
+            launchedOnline = true;
+            schedule(context, AFTER_RESTART_SETTLE_MS);
+            return;
+        }
+
+        if (foreground && launchedOnline) {
+            Log.i(Config.TAG, "哔哩哔哩已在前台且网络就绪, 收工");
+            finish();
+            return;
+        }
+        if (now - startedAtElapsed >= OVERALL_LIMIT_MS) {
+            Log.w(Config.TAG, "拉起流程超时, 收工");
+            finish();
+            return;
+        }
+        schedule(context, TICK_MS);
+    }
+
+    private static void finish() {
+        running = false;
+        restartMode = false;
+    }
+
+    /** 先把桌面叫到前台, 杀掉后台进程, 再重新拉起。 */
+    private static void restartProcess(final Context context) {
+        Log.i(Config.TAG, "重启哔哩哔哩进程(回桌面 -> 杀后台进程 -> 重新拉起)");
+        Intent home = new Intent(Intent.ACTION_MAIN);
+        home.addCategory(Intent.CATEGORY_HOME);
+        home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            context.startActivity(home);
+        } catch (Exception e) {
+            Log.w(Config.TAG, "回到桌面失败", e);
+        }
+        MAIN_HANDLER.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                ActivityManager manager =
+                        (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+                if (manager == null) {
+                    return;
+                }
+                try {
+                    manager.killBackgroundProcesses(Config.BILIBILI_PACKAGE);
+                    Log.i(Config.TAG, "已杀掉哔哩哔哩后台进程");
+                } catch (Exception e) {
+                    Log.w(Config.TAG, "杀掉哔哩哔哩进程失败", e);
+                }
+            }
+        }, HOME_SETTLE_MS);
+        MAIN_HANDLER.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (canceled) {
                     return;
                 }
                 launchNow(context);
-                if (attempt + 1 < RETRY_DELAYS_MS.length) {
-                    scheduleAttempt(context, attempt + 1);
-                } else {
-                    launching = false;
-                }
             }
-        }, RETRY_DELAYS_MS[attempt]);
+        }, HOME_SETTLE_MS + RELAUNCH_DELAY_MS);
     }
 
     static void launchNow(Context context) {
