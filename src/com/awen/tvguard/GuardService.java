@@ -62,6 +62,8 @@ public class GuardService extends Service {
      * 会和它撞车被系统合并掉(实测拉回广播发了、哔哩哔哩却没到前台)。
      */
     private static final long PULL_BACK_DELAY_MS = 800L;
+    /** 拉回后冷却多久才允许再拉: 重启哔哩哔哩(回桌面->杀进程->冷启动)要十几秒 */
+    private static final long PULL_BACK_COOLDOWN_MS = 25_000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
@@ -112,6 +114,8 @@ public class GuardService extends Service {
     private boolean watchingSession = false;
     /** 拉回动作已安排未执行(防抖, 别每个 tick 都发一次 startActivity) */
     private boolean pullBackPosted = false;
+    /** 距上次拉回不足这个间隔就不再拉: 重启哔哩哔哩本身要十几秒, 期间 tick 看到的还是桌面 */
+    private long nextPullBackAtElapsed = 0L;
 
     public static void start(Context context) {
         startService(context, new Intent(context, GuardService.class));
@@ -276,10 +280,11 @@ public class GuardService extends Service {
             // 观看中按主页键之类跑掉了(应用拦不住系统级 HOME): 持续往回拉,
             // 不能拉一次就放弃、任由孩子在桌面/设置里逛。会话时间照走——
             // 逛的每一秒都计入本轮额度, 这是"按主页键没用"的代价。
-            if (watchingSession && !shuttingDown) {
+            if (watchingSession && !shuttingDown && now >= nextPullBackAtElapsed) {
                 String foreground = ForegroundApp.currentPackage(this);
                 if (foreground != null && !Config.PACKAGE_NAME.equals(foreground)) {
                     Log.i(Config.TAG, "观看中跑去看别的(" + foreground + "), 拉回哔哩哔哩");
+                    nextPullBackAtElapsed = now + PULL_BACK_COOLDOWN_MS;
                     pullBackSoon(new Runnable() {
                         @Override
                         public void run() {
@@ -311,6 +316,7 @@ public class GuardService extends Service {
             startCounting(now);
         }
         watchingSession = true;
+        nextPullBackAtElapsed = 0L;
         long awakeMs = now - countingSince;
         long limitMs = Prefs.limitMinutes(this) * 60_000L;
         publishStatus(awakeMs, limitMs);

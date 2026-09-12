@@ -205,6 +205,18 @@ final class BilibiliLauncher {
         restartMode = false;
     }
 
+    /**
+     * 观看中拉回专用: 回桌面 -> 杀进程 -> 重新冷启动。
+     *
+     * 为什么不用简单的"把已有任务带到前台": 热的 task-to-front 从这个 ROM 上
+     * 以应用身份发起会被静默丢弃(startActivity 正常返回, 前台不变; 同一条命令
+     * 换 shell 身份执行就成功, 实测)。所以只能走这条已经验证过的杀进程重拉的路,
+     * 和待机唤醒后的重启是同一套。
+     */
+    static void relaunchForPullBack(Context context) {
+        restartProcess(context.getApplicationContext());
+    }
+
     /** 先把桌面叫到前台, 杀掉后台进程, 再重新拉起。 */
     private static void restartProcess(final Context context) {
         Log.i(Config.TAG, "重启哔哩哔哩进程(回桌面 -> 杀后台进程 -> 重新拉起)");
