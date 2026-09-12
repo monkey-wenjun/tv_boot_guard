@@ -70,14 +70,14 @@ final class StudyWords {
         if (!custom.isEmpty()) {
             return custom;
         }
-        long day = epochDay(System.currentTimeMillis());
+        long day = localEpochDay();
         int index = (int) Math.floorMod(day * STEP, WORDS.length);
         return String.valueOf(WORDS[index]);
     }
 
     /** 家长今天指定过字吗(空字符串表示没有, 走系统随机) */
     static String customToday(Context context) {
-        if (!todayKey().equals(Prefs.studyCustomDate(context))) {
+        if (!todayKey(context).equals(Prefs.studyCustomDate(context))) {
             return "";
         }
         return Prefs.studyCustomWord(context);
@@ -95,22 +95,22 @@ final class StudyWords {
             if (Prefs.studyCustomDate(context).isEmpty()) {
                 return;
             }
-        } else if (todayKey().equals(Prefs.studyCustomDate(context))
+        } else if (todayKey(context).equals(Prefs.studyCustomDate(context))
                 && cleaned.equals(Prefs.studyCustomWord(context))) {
             return;
         }
-        Prefs.setStudyCustom(context, cleaned.isEmpty() ? "" : todayKey(), cleaned);
+        Prefs.setStudyCustom(context, cleaned.isEmpty() ? "" : todayKey(context), cleaned);
         // 换了新字, 今天得重新认一遍
         Prefs.setStudyLearnedDate(context, "");
     }
 
     /** 今天认过了没有 */
     static boolean learnedToday(Context context) {
-        return todayKey().equals(Prefs.studyLearnedDate(context));
+        return todayKey(context).equals(Prefs.studyLearnedDate(context));
     }
 
     static void markLearned(Context context) {
-        Prefs.setStudyLearnedDate(context, todayKey());
+        Prefs.setStudyLearnedDate(context, todayKey(context));
     }
 
     /** 今天还得先认字(没认过) */
@@ -118,11 +118,28 @@ final class StudyWords {
         return !learnedToday(context);
     }
 
-    private static long epochDay(long wallMillis) {
-        return Math.floorDiv(wallMillis, 24L * 60 * 60 * 1000L);
+    /**
+     * "今天"是哪一天: 优先用服务端同步来的日期(服务端时钟可信, 电视自己的
+     * 时钟可能断电丢时间或时区不对), 云端断连超过一天就退回本机日期。
+     * 认字/指定的字都以这个日期为键, 保证"换字"和"要重新认"永远一致。
+     */
+    private static String todayKey(Context context) {
+        String server = Prefs.studyServerDate(context);
+        if (!server.isEmpty()
+                && System.currentTimeMillis() - Prefs.studyServerDateAt(context)
+                        < Config.STUDY_SERVER_DATE_FRESH_MS) {
+            return server;
+        }
+        return localTodayKey();
     }
 
-    private static String todayKey() {
+    /** 本机时区的当天日期串(yyyy-MM-dd)。 */
+    private static String localTodayKey() {
         return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+    }
+
+    /** 本机时区的天数序号(时区感知 —— 用 UTC 毫秒算的话, 早上 8 点前还算"昨天")。 */
+    private static long localEpochDay() {
+        return java.time.LocalDate.now().toEpochDay();
     }
 }

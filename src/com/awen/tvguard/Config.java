@@ -39,6 +39,11 @@ final class Config {
     static final String KEY_STUDY_LEARNED_DATE = "study_learned_date";
     static final String KEY_STUDY_CUSTOM_DATE = "study_custom_date";
     static final String KEY_STUDY_CUSTOM_WORD = "study_custom_word";
+    /** 服务端告诉我们的"今天"(yyyy-MM-dd) 以及收到的墙钟时刻 */
+    static final String KEY_STUDY_SERVER_DATE = "study_server_date";
+    static final String KEY_STUDY_SERVER_DATE_AT = "study_server_date_at";
+    /** 服务端日期多久以内算新鲜, 超过就退回用本机日期(防云端断连后卡住) */
+    static final long STUDY_SERVER_DATE_FRESH_MS = 24 * 60 * 60 * 1000L;
     static final String KEY_STUDY_WAIT_SECONDS = "study_wait_seconds";
     static final String KEY_CLOUD_URL = "cloud_url";
     static final String KEY_CLOUD_TOKEN = "cloud_token";

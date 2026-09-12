@@ -209,9 +209,16 @@ BootAd: play MovieAnimation: /system/media/default_bootanimation.zip
    认完这个字就能看 · 今天还可以看 10分26秒
 ```
 
-- 字表见 `StudyWords.java`(约 250 个大班常见字), 默认按**当天日期**算下标,
-  同一天电视和手机是同一个字, 跨天自动换, 一轮走完前不重复;
-- 家长可以在手机上直接指定今天的字(见下), 指定了就按指定的, 清空就回到随机;
+- **每天的字由服务端字库轮换**（不是电视自己算）: 打开
+  `https://tvguard.awen.me/` 的管理页, 贴入一整串字（任意分隔）, 顺序就是
+  "由简到难"的学习顺序; 服务端从锚定日期起**每天取一个**发给电视, 字变了
+  电视会自动要求孩子重新认。内置默认字库 423 字(幼儿园大班 → 部编版一年级,
+  见 `server/words.go`), 家长随时整库替换或点 ← → 调进度;
+- **手动指定只保当天**: 管理页/手机端指定的字第二天自动失效回到轮换
+  (早期版本指定的字不清就一直卡着, 这个坑已堵上);
+- "今天"以**服务端时钟**为准(`study_date` 配置项), 电视只负责显示 ——
+  电视自己断电丢时间/时区不对都不会让字卡住(2.20 起; 更早的版本按 UTC
+  取字, 早上 8 点前会重复显示昨天的字, 升 2.20 后消失);
 - **认字期间不计时**(看护自己的页面一律不计时, 详见下节), 认完点按钮才开哔哩哔哩;
 - 当天认过之后不再拦(记在 `study_learned_date`); 家长换字时会自动作废重认。
 - **按钮倒计时**: 页面出现后按钮锁 `study_wait` 秒(默认 60, 手机端可改, 0=不用等),
@@ -259,8 +266,14 @@ cd server && ./build.sh linux/amd64      # 交叉编译单文件静态二进制
 ```bash
 GET  /api/config       电视读配置        POST /api/config      手机写配置(需 ADMIN)
 POST /api/state        电视上报状态      GET  /api/state       手机读电视状态
-GET  /healthz          存活探测
+GET  /api/words        字库+进度(ADMIN)  POST /api/words       整库替换(?default=1 恢复内置)
+POST /api/word_shift?delta=±N          轮换进度前进/后退(ADMIN)
+GET  /healthz          存活探测          GET  /                管理后台网页
 ```
+
+管理页(`GET /`)是单页 HTML(Tailwind 走官方 Play CDN, 浏览器加载), 功能:
+今日的字(大字+进度+←→+手动指定)、字库导入/恢复默认、观看额度、电视状态。
+口令输入一次存本机 localStorage, 之后请求走 `X-TvGuard-Token` 头。
 
 令牌放 `?token=` 或 `X-TvGuard-Token` 头里都行；服务端日志只记 `方法 + 路径 + 来源 IP`，
 **不记 query**（里面有 token）。

@@ -468,6 +468,16 @@ func main() {
 	})
 	mux.HandleFunc("/api/config", server.handleConfig)
 	mux.HandleFunc("/api/state", server.handleState)
+	mux.HandleFunc("/api/words", server.handleWords)
+	mux.HandleFunc("/api/word_shift", server.handleWordShift)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			server.fail(w, r, http.StatusNotFound, "path")
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		io.WriteString(w, adminPage)
+	})
 
 	// 访问日志: 只记 方法 + 路径 + 来源 IP —— 绝不记 query(里面有 token)
 	logged := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

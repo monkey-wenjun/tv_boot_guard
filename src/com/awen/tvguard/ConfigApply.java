@@ -43,6 +43,11 @@ final class ConfigApply {
         if (word != null) {
             StudyWords.setToday(context, word);
         }
+        // 服务端日期对时: "今天"以服务端为准(见 StudyWords.todayKey)
+        String studyDate = params.get("study_date");
+        if (studyDate != null && studyDate.matches("\\d{4}-\\d{2}-\\d{2}")) {
+            Prefs.setStudyServerDate(context, studyDate);
+        }
         Integer studyWait = parseInt(params.get("study_wait"));
         if (studyWait != null) {
             Prefs.setStudyWaitSeconds(context, clamp(studyWait, 0, 600));

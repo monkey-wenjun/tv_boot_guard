@@ -122,6 +122,22 @@ final class Prefs {
                 .apply();
     }
 
+    /** 服务端同步下来的"今天"(yyyy-MM-dd), 空 = 没有云端对时 */
+    static String studyServerDate(Context context) {
+        return prefs(context).getString(Config.KEY_STUDY_SERVER_DATE, "");
+    }
+
+    static long studyServerDateAt(Context context) {
+        return prefs(context).getLong(Config.KEY_STUDY_SERVER_DATE_AT, 0L);
+    }
+
+    static void setStudyServerDate(Context context, String date) {
+        prefs(context).edit()
+                .putString(Config.KEY_STUDY_SERVER_DATE, date)
+                .putLong(Config.KEY_STUDY_SERVER_DATE_AT, System.currentTimeMillis())
+                .apply();
+    }
+
     /** "我学会啦"要等多少秒才能点 */
     static int studyWaitSeconds(Context context) {
         return prefs(context).getInt(Config.KEY_STUDY_WAIT_SECONDS,

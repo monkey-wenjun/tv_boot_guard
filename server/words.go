@@ -129,6 +129,12 @@ func (s *Store) rollover() Data {
 		data.Words = defaultWords
 		dirty = true
 	}
+	if data.WordStart == "" {
+		// 旧数据迁移: 字库刚种下时把轮换起点钉在当天, 否则下一天找不到
+		// 起点会退回下标 0, 字就永远卡住不动
+		data.WordStart = today
+		dirty = true
+	}
 	word, _ := effectiveWord(&data, today)
 	if word != data.ServedWord {
 		data.ServedWord = word
@@ -205,7 +211,9 @@ func (s *Server) handleWords(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		data := s.store.snapshot()
+		// rollover 而不是 snapshot: 管理页打开时也把日期翻篇, 看到的
+		// 进度和电视拉配置时一致
+		data := s.store.rollover()
 		today := todayStr(time.Now())
 		word, source := effectiveWord(&data, today)
 		writeJSON(w, http.StatusOK, map[string]any{
