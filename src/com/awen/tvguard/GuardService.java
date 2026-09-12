@@ -57,6 +57,11 @@ public class GuardService extends Service {
     private static final long SILENCE_GRACE_MS = 20_000L;
     /** 等一集最多等这么久, 免得一直看下去 */
     private static final long EPISODE_GRACE_MAX_MS = 20 * 60_000L;
+    /**
+     * 发现跑掉后隔这么久才往回拉。桌面自己的切换动画要时间, 立刻 startActivity
+     * 会和它撞车被系统合并掉(实测拉回广播发了、哔哩哔哩却没到前台)。
+     */
+    private static final long PULL_BACK_DELAY_MS = 800L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
@@ -103,6 +108,10 @@ public class GuardService extends Service {
     private boolean waitingEpisodeEnd = false;
     private long waitingSince = 0;
     private int waitingReason = 0;
+    /** 观看会话进行中: 期间跑去看别的就持续往回拉, 直到待机/关机/手动结束 */
+    private boolean watchingSession = false;
+    /** 拉回动作已安排未执行(防抖, 别每个 tick 都发一次 startActivity) */
+    private boolean pullBackPosted = false;
 
     public static void start(Context context) {
         startService(context, new Intent(context, GuardService.class));
@@ -201,6 +210,7 @@ public class GuardService extends Service {
         Prefs.setLastTickElapsed(this, now);
         if (!isInteractive()) {
             standbyTicks++;
+            watchingSession = false;
             resetTimer("电视待机, 计时复位");
             return;
         }
@@ -212,6 +222,7 @@ public class GuardService extends Service {
         standbyTicks = 0;
         if (resumedFromStandby) {
             resetTimer("计时复位");
+            watchingSession = false;
             String block = PlayGate.blockReason(this);
             if (block != null) {
                 Log.i(Config.TAG, "电视从待机唤醒, 但现在不能看: " + oneLine(block));
@@ -242,26 +253,41 @@ public class GuardService extends Service {
             if (!Config.PACKAGE_NAME.equals(foreground)
                     && !Config.BILIBILI_PACKAGE.equals(foreground)) {
                 Log.i(Config.TAG, "还没认字就跑去看别的(" + foreground + "), 拉回认字页");
-                MainActivity.bringUp(this);
+                pullBackSoon(new Runnable() {
+                    @Override
+                    public void run() {
+                        MainActivity.bringUp(GuardService.this);
+                    }
+                });
             } else if (Config.BILIBILI_PACKAGE.equals(foreground)) {
                 Log.i(Config.TAG, "还没认今天的字, 把认字页叫到前面");
-                MainActivity.bringUp(this);
+                pullBackSoon(new Runnable() {
+                    @Override
+                    public void run() {
+                        MainActivity.bringUp(GuardService.this);
+                    }
+                });
             }
             return;
         }
 
         // 只有真正进到哔哩哔哩里才计时: 看护自己的页面、VIDAA 桌面、设置界面都不算
         if (!ForegroundApp.isForeground(this, Config.BILIBILI_PACKAGE)) {
-            // 观看中按主页键之类跑掉了(应用拦不住系统级 HOME): 计时还没结束就拉
-            // 回来, 不能任由孩子在桌面/设置里逛; 进程还活着, 直接拉起即可
-            if (countingSince != 0) {
+            // 观看中按主页键之类跑掉了(应用拦不住系统级 HOME): 持续往回拉,
+            // 不能拉一次就放弃、任由孩子在桌面/设置里逛。会话时间照走——
+            // 逛的每一秒都计入本轮额度, 这是"按主页键没用"的代价。
+            if (watchingSession && !shuttingDown) {
                 String foreground = ForegroundApp.currentPackage(this);
                 if (foreground != null && !Config.PACKAGE_NAME.equals(foreground)) {
                     Log.i(Config.TAG, "观看中跑去看别的(" + foreground + "), 拉回哔哩哔哩");
-                    BilibiliLauncher.launchNow(this);
+                    pullBackSoon(new Runnable() {
+                        @Override
+                        public void run() {
+                            BilibiliLauncher.relaunchForPullBack(GuardService.this);
+                        }
+                    });
                 }
-            }
-            if (countingSince != 0) {
+            } else if (!watchingSession && countingSince != 0) {
                 resetTimer("离开哔哩哔哩, 暂停计时");
             }
             publishStatus("未在哔哩哔哩, 不计时");
@@ -284,6 +310,7 @@ public class GuardService extends Service {
         if (countingSince == 0) {
             startCounting(now);
         }
+        watchingSession = true;
         long awakeMs = now - countingSince;
         long limitMs = Prefs.limitMinutes(this) * 60_000L;
         publishStatus(awakeMs, limitMs);
@@ -363,6 +390,28 @@ public class GuardService extends Service {
                 : "等太久了, 直接提醒并关机");
         waitingEpisodeEnd = false;
         beginShutdown(waitingReason == 0 ? SHUTDOWN_SESSION : waitingReason);
+    }
+
+    /**
+     * 等桌面彻底落地再把目标应用拉回前台。
+     *
+     * 立刻 startActivity 会和桌面自己的切换撞车被系统合并掉(实测日志里有
+     * "已拉起哔哩哔哩"但前台仍是桌面); 顺便防抖, 连续几个 tick 都检测到跑掉
+     * 也只安排一次。
+     */
+    private void pullBackSoon(Runnable action) {
+        if (pullBackPosted) {
+            return;
+        }
+        pullBackPosted = true;
+        final Runnable target = action;
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                pullBackPosted = false;
+                target.run();
+            }
+        }, PULL_BACK_DELAY_MS);
     }
 
     private static String oneLine(String text) {
@@ -490,6 +539,7 @@ public class GuardService extends Service {
             return;
         }
         shuttingDown = true;
+        watchingSession = false;
         // 拉起流程要是还在跑, 会把提示页顶掉, 先取消
         BilibiliLauncher.cancel();
         if (reason == SHUTDOWN_SESSION) {
@@ -553,6 +603,7 @@ public class GuardService extends Service {
                 currentNotice = null;
                 NoticeActivity.hide();
                 resetTimer("重新计时");
+                watchingSession = false;
                 shuttingDown = false;
                 return;
             }
