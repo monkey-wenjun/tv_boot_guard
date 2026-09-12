@@ -32,6 +32,8 @@ public class GuardService extends Service {
     private static final int MAX_SHUTDOWN_ATTEMPTS = 3;
     /** 每隔这么多个 tick 重新登记一次持久化任务(5 秒 × 60 = 5 分钟) */
     private static final int REARM_JOB_EVERY_TICKS = 60;
+    /** 待机超过这么多个 tick(2 × 5 秒)再亮屏, 才算"从待机唤醒" */
+    private static final int WAKE_MIN_STANDBY_TICKS = 2;
     /** 单次 tick 允许计入的最大时长, 超过说明进程被挂起过 */
     private static final long MAX_TICK_GAP_MS = Config.TICK_INTERVAL_MS * 3;
 
@@ -48,6 +50,7 @@ public class GuardService extends Service {
     private long awakeMs = 0;
     private long lastTickAt = 0;
     private int tickCount = 0;
+    private int standbyTicks = 0;
     private boolean shuttingDown = false;
 
     public static void start(Context context) {
@@ -110,11 +113,20 @@ public class GuardService extends Service {
             return;
         }
         if (!isInteractive()) {
+            standbyTicks++;
             resetTimer("电视待机, 计时复位");
             return;
         }
-        if (delta > MAX_TICK_GAP_MS) {
-            resetTimer("进程被挂起后恢复, 重新计时");
+
+        // 自动关机走的是待机而不是断电, 用户再按电源键时不会有开机广播。
+        // 这类"从待机唤醒"必须自己识别, 否则哔哩哔哩不会回到前台。
+        boolean resumedFromStandby =
+                standbyTicks >= WAKE_MIN_STANDBY_TICKS || delta > MAX_TICK_GAP_MS;
+        standbyTicks = 0;
+        if (resumedFromStandby) {
+            Log.i(Config.TAG, "电视从待机唤醒, 重新计时并拉起哔哩哔哩");
+            resetTimer("计时复位");
+            BilibiliLauncher.launchDelayed(this);
             return;
         }
 

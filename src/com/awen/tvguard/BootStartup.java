@@ -4,6 +4,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.Log;
 
 /**
@@ -22,7 +23,7 @@ final class BootStartup {
         GuardService.start(context);
         ensureBootReceiverEnabled(context);
 
-        long bootSession = currentBootSession();
+        long bootSession = currentBootSession(context);
         if (bootSession == Prefs.bootSession(context)) {
             return;
         }
@@ -53,8 +54,19 @@ final class BootStartup {
         }
     }
 
-    /** 用"当前墙钟 - 开机以来毫秒数"近似表示本次开机时刻, 每次重启都会变。 */
-    private static long currentBootSession() {
+    /**
+     * 本次开机的标识, 每次重启都会变。
+     *
+     * 优先用系统的 boot_count 计数器 —— 用墙钟推算开机时刻会被 NTP 校时带偏,
+     * 实测因此误判过一次"新的一次开机"(同一次开机里重复拉起了哔哩哔哩)。
+     * 取不到 boot_count 时才退回墙钟推算。
+     */
+    private static long currentBootSession(Context context) {
+        int bootCount = Settings.Global.getInt(
+                context.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
+        if (bootCount >= 0) {
+            return bootCount;
+        }
         return System.currentTimeMillis() - SystemClock.elapsedRealtime();
     }
 }

@@ -19,8 +19,11 @@ final class BilibiliLauncher {
     /**
      * 开机后分几次尝试拉起。电视启动过程中桌面会把前台抢回去, 只试一次通常会被顶掉,
      * 所以这里退避重试; 每次重试前先确认哔哩哔哩是不是已经在前台, 在前台就收手。
+     * 实测只看前 60 秒不够(遇到过 4 次都被桌面抢走的情况), 因此把窗口拉到约 2 分半。
      */
-    private static final long[] RETRY_DELAYS_MS = {8000L, 12000L, 18000L, 25000L};
+    private static final long[] RETRY_DELAYS_MS = {
+            8000L, 12000L, 18000L, 25000L, 30000L, 45000L,
+    };
 
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
 
