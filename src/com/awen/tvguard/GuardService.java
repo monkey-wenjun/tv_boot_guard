@@ -64,6 +64,8 @@ public class GuardService extends Service {
     private static final long PULL_BACK_DELAY_MS = 800L;
     /** 拉回后冷却多久才允许再拉: 重启哔哩哔哩(回桌面->杀进程->冷启动)要十几秒 */
     private static final long PULL_BACK_COOLDOWN_MS = 25_000L;
+    /** 冷启动后盯多久看护页面(覆盖 ROM 开机流程和网络就绪的时间) */
+    private static final long BOOT_PAGE_WATCH_MS = 180_000L;
     /**
      * 拉回之后, 哔哩哔哩要在前台站住这么久才算"真的回来了"。
      *
@@ -125,9 +127,29 @@ public class GuardService extends Service {
     private long nextPullBackAtElapsed = 0L;
     /** 哔哩哔哩这次连续待在前台的起点, 0 表示此刻不在前台 */
     private long bilibiliForegroundSince = 0L;
+    /** 冷启动兜底的截止时刻(0 = 没有在兜底) */
+    private static long bootPageWatchUntil = 0L;
+    /** 这次开机看护页面到底露过面没有 */
+    private static boolean bootPageShown = false;
 
     public static void start(Context context) {
         startService(context, new Intent(context, GuardService.class));
+    }
+
+    /**
+     * 冷启动兜底: 开机后的一段时间里反复把看护页面顶到前台。
+     *
+     * 为什么要反复顶: 冷启动时(完全断电后再开机, 不是待机唤醒)这台 ROM 会把
+     * 看护自己发起的 startActivity 静默吞掉 —— 日志里连
+     * "Abort background activity starts" 都不打, 电视就停在 VIDAA 桌面上。
+     * 待机唤醒走的是 ROM 自己的"唤醒首屏"设置, 不受影响, 所以只有冷启动要兜底。
+     */
+    static void watchBootPage(Context context) {
+        start(context);
+        bootPageWatchUntil = SystemClock.elapsedRealtime() + BOOT_PAGE_WATCH_MS;
+        bootPageShown = false;
+        Log.i(Config.TAG, "冷启动兜底: 接下来 " + BOOT_PAGE_WATCH_MS / 1000
+                + " 秒盯着把看护页面顶到前台");
     }
 
     /** 给界面按钮用的指令入口。 */
@@ -226,6 +248,29 @@ public class GuardService extends Service {
             watchingSession = false;
             resetTimer("电视待机, 计时复位");
             return;
+        }
+
+        // 冷启动兜底: ROM 会把开机时看护自己发起的 startActivity 静默吞掉, 电视就
+        // 停在 VIDAA 桌面。开机后的一段时间里反复顶一次, 每次结果都写进日志。
+        if (!bootPageShown) {
+            String bootForeground = ForegroundApp.currentPackage(this);
+            if (bootPageWatchUntil == 0L) {
+                bootPageShown = true;                 // 不是冷启动场景, 不兜底
+            } else if (Config.PACKAGE_NAME.equals(bootForeground)) {
+                bootPageShown = true;
+                Log.i(Config.TAG, "看护页面已在前台, 冷启动兜底结束");
+            } else if (Config.BILIBILI_PACKAGE.equals(bootForeground)) {
+                bootPageShown = true;
+                Log.i(Config.TAG, "哔哩哔哩已经起来了, 冷启动兜底结束");
+            } else if (now < bootPageWatchUntil) {
+                Log.i(Config.TAG, "冷启动兜底: 把看护页面顶到前台(当前前台 "
+                        + bootForeground + ")");
+                MainActivity.bringUp(this);
+            } else {
+                bootPageShown = true;
+                Log.w(Config.TAG, "冷启动兜底超时: 看护页面始终没能到前台(前台 "
+                        + bootForeground + ")");
+            }
         }
 
         // 自动关机走的是待机而不是断电, 用户再按电源键时不会有开机广播。

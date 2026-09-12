@@ -43,6 +43,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <!--
+              也登记成 HOME: 冷启动时这台 ROM 会拦掉看护自己发起的 startActivity
+              (Abort background activity starts, 因为 SYSTEM_ALERT_WINDOW 每次开机
+              都被复位成 ignore), 所以"开机进我的 App"只能靠系统自己把 HOME 拉起来。
+              设成默认桌面的命令见 README「开机就进看护页」。
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <!-- 到点提示页: 全屏一句话, 没有按钮 -->

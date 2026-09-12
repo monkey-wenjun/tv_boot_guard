@@ -42,6 +42,9 @@ final class BootStartup {
         } catch (Exception e) {
             Log.w(Config.TAG, "冷启动拉起看护页面失败", e);
         }
+        // 这一次 startActivity 在冷启动时会被 ROM 吞掉(实测: 日志里连 Abort 都不打,
+        // 电视停在桌面), 所以交给服务在接下来的几分钟里反复补顶。
+        GuardService.watchBootPage(context);
         BilibiliLauncher.launchDelayed(context);
     }
 

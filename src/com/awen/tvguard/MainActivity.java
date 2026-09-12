@@ -1,6 +1,7 @@
 package com.awen.tvguard;
 
 import android.app.Activity;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
@@ -9,6 +10,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -50,6 +52,11 @@ public class MainActivity extends Activity {
     private static final int RUNNING_OUT_COLOR = 0xFFD29922;
     private static final int EXHAUSTED_COLOR = 0xFFF85149;
     private static final long RUNNING_OUT_MS = 5 * 60_000L;
+    /** 家长入口: 在认字页按住确定键这么久, 放行去 VIDAA 桌面 */
+    private static final long PARENT_EXIT_HOLD_MS = 5000L;
+
+    /** 确定键按下的时刻, 0 = 没按着 */
+    private long okDownAtElapsed = 0L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refresh = new Runnable() {
@@ -128,6 +135,22 @@ public class MainActivity extends Activity {
             int code = event.getKeyCode();
             if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
                     || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                // 家长入口: 死死按住确定键 5 秒 -> 放行去 VIDAA 桌面。
+                // 看护现在是默认 HOME, 没有这个口子家长也没法回到系统桌面。
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    if (okDownAtElapsed == 0L) {
+                        okDownAtElapsed = SystemClock.elapsedRealtime();
+                    }
+                } else if (event.getAction() == KeyEvent.ACTION_UP) {
+                    long held = okDownAtElapsed == 0L
+                            ? 0L : SystemClock.elapsedRealtime() - okDownAtElapsed;
+                    okDownAtElapsed = 0L;
+                    if (held >= PARENT_EXIT_HOLD_MS) {
+                        Log.i(Config.TAG, "长按确定键 " + held / 1000 + " 秒: 家长入口, 打开 VIDAA 桌面");
+                        openVidaaDesktop();
+                        return true;
+                    }
+                }
                 return super.dispatchKeyEvent(event);
             }
             // 关机/待机键必须放行: 家长要能随时关电视(而且按键事件是系统先看到的)
@@ -144,6 +167,20 @@ public class MainActivity extends Activity {
             return true;   // 吞掉
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    /** 家长入口: 显式拉起 VIDAA 桌面(不是 CATEGORY_HOME 让系统选, 否则又回到看护页)。 */
+    private void openVidaaDesktop() {
+        Intent intent = new Intent(Intent.ACTION_MAIN);
+        intent.addCategory(Intent.CATEGORY_HOME);
+        intent.setComponent(new ComponentName(
+                Config.VIDAA_LAUNCHER_PACKAGE, Config.VIDAA_LAUNCHER_ACTIVITY));
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(intent);
+        } catch (Exception e) {
+            Log.w(Config.TAG, "打开 VIDAA 桌面失败", e);
+        }
     }
 
     @Override
