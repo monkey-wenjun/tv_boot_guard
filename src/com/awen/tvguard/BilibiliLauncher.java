@@ -24,10 +24,18 @@ final class BilibiliLauncher {
 
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
 
+    /** 防止重复进入拉起流程(开机广播和持久化任务可能几乎同时到达) */
+    private static boolean launching = false;
+
     private BilibiliLauncher() {
     }
 
     static void launchDelayed(Context context) {
+        if (launching) {
+            Log.i(Config.TAG, "已有拉起流程在进行, 忽略本次请求");
+            return;
+        }
+        launching = true;
         // 用匿名内部类而不是 lambda: 本项目以 android.jar 作为 bootclasspath,
         // 其中没有 java.lang.invoke.LambdaMetafactory, javac 无法编译 lambda。
         scheduleAttempt(context.getApplicationContext(), 0);
@@ -39,11 +47,14 @@ final class BilibiliLauncher {
             public void run() {
                 if (ForegroundApp.isForeground(context, Config.BILIBILI_PACKAGE)) {
                     Log.i(Config.TAG, "哔哩哔哩已在前台, 停止重试");
+                    launching = false;
                     return;
                 }
                 launchNow(context);
                 if (attempt + 1 < RETRY_DELAYS_MS.length) {
                     scheduleAttempt(context, attempt + 1);
+                } else {
+                    launching = false;
                 }
             }
         }, RETRY_DELAYS_MS[attempt]);

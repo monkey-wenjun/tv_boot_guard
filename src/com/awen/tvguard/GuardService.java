@@ -30,6 +30,8 @@ public class GuardService extends Service {
     /** 每次关机尝试之间的间隔, 留给系统响应时间 */
     private static final long SHUTDOWN_RETRY_MS = 10000L;
     private static final int MAX_SHUTDOWN_ATTEMPTS = 3;
+    /** 每隔这么多个 tick 重新登记一次持久化任务(5 秒 × 60 = 5 分钟) */
+    private static final int REARM_JOB_EVERY_TICKS = 60;
     /** 单次 tick 允许计入的最大时长, 超过说明进程被挂起过 */
     private static final long MAX_TICK_GAP_MS = Config.TICK_INTERVAL_MS * 3;
 
@@ -37,6 +39,7 @@ public class GuardService extends Service {
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
+            rearmJobsIfDue();
             checkTimer();
             handler.postDelayed(this, Config.TICK_INTERVAL_MS);
         }
@@ -44,6 +47,7 @@ public class GuardService extends Service {
 
     private long awakeMs = 0;
     private long lastTickAt = 0;
+    private int tickCount = 0;
     private boolean shuttingDown = false;
 
     public static void start(Context context) {
@@ -123,6 +127,17 @@ public class GuardService extends Service {
         if (awakeMs >= limitMs) {
             Log.i(Config.TAG, "已开机 " + awakeMs / 60_000 + " 分钟, 达到阈值, 执行关机");
             beginShutdown();
+        }
+    }
+
+    /**
+     * 开机用的持久化任务是一次性的, 执行完就被系统回收。服务活着的时候定期补登记,
+     * 保证下次开机它一定在册 —— 否则只能等 15 分钟的看门狗, 开机自启会迟到。
+     */
+    private void rearmJobsIfDue() {
+        tickCount++;
+        if (tickCount % REARM_JOB_EVERY_TICKS == 0) {
+            BootJobScheduler.ensureAll(this);
         }
     }
 
