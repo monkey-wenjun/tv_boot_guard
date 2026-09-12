@@ -29,9 +29,9 @@ const adminPage = `<!DOCTYPE html>
              class="flex-1 rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400">
       <button onclick="saveToken()" class="rounded-lg bg-indigo-600 text-white px-4 py-2 text-sm hover:bg-indigo-500">保存</button>
     </div>
+    <p class="text-xs text-slate-400">口令在 46 的 <code>/etc/tvguard.env</code>（或本机 <code>~/.config/tvguard/cloud.env</code>）里，
+    是 <code>TVGUARD_ADMIN_TOKEN=</code> 那一个（手机端用的家长口令，不是电视的）。输入一次后本机会记住。</p>
   </section>
-
-  <!-- 今日的字 -->
   <section class="bg-white rounded-2xl shadow p-4 space-y-4">
     <div class="flex items-center justify-between">
       <h2 class="font-semibold">今日的字</h2>
