@@ -113,8 +113,9 @@ HOME 是系统级按键, 应用只能吞掉自己界面里的按键 (认字页�
    `Abort background activity starts` 立刻消失, 按主页键 12 秒内就被抓回哔哩哔哩;
    而在它被复位成 `ignore` 的状态下同一个动作只会打印一条 Abort 日志、什么也不发生。
    ROM 会在开机/重装后把它退回 `ignore`, 所以这条要跟第 1 条的开机白名单一起,
-   在每次开机后重新授予 —— 目前靠 adb 手工补, 长期做法是 root 后用 Magisk
-   `service.sh` 开机执行一次 `appops set ...`。
+   在每次开机后重新授予 —— 靠 192.168.1.46 上的巡检 cron 周期补
+   (见下节「巡检看门狗」), 长期做法是 root 后用 Magisk `service.sh`
+   开机执行一次 `appops set ...`。
 
 4. **JobScheduler 周期任务的首次执行是从开机时刻起算的**, 实测开机 963 秒才醒,
    拿它当开机触发会迟到 16 分钟。所以改用「一次性 + `overrideDeadline(0)`」任务
@@ -142,6 +143,29 @@ HOME 是系统级按键, 应用只能吞掉自己界面里的按键 (认字页�
      和 `cmd role add-role-holder android.app.role.HOME com.awen.tvguard` 都执行成功
      (角色确实变成看护), 但重启后依然进 VIDAA 桌面 —— 这个 ROM 的桌面是钉死的。
    结论: 要控制冷启动第一屏只能 root 之后做(开机脚本 `am start`), 见根目录说明。
+
+## 巡检看门狗 (无 root 的授权自愈)
+
+上面第 2/3 条的根子都是"ROM 开机时复位授权": 复位之后按主页键抓回失效,
+孩子就能绕过认字页。靠人记得每次开机补 `appops` 不现实, 所以
+`tools/tv-boot-check.sh` 由 cron 在 46 上周期执行 (建议 7x24 每 2 分钟,
+电视睡着时空跑):
+
+```
+*/2 * * * * /home/wenjun/Documents/code/tv_boot_guard/tools/tv-boot-check.sh
+```
+
+电视亮屏时它依次做三件事, 全部幂等:
+
+1. **补授权**: `SYSTEM_ALERT_WINDOW=allow` + `GET_USAGE_STATS=allow`
+   (ROM 开机复位 → 下一轮 cron 就补回, 抓回功能自愈);
+2. **写回唤醒启动项**: `settings put system settings_startup_source_custom_pkg_key
+   com.awen.tvguard` (ROM 会按"遥控器最近用过的应用"改写它, 周期写回防漂移);
+3. **巡检前台**: 看护进程被杀就补起 GuardService; 停在系统桌面/别的应用
+   就 `am start` 把看护页拉回前台。
+
+只要 cron 在跑, "重启后按主页键能绕过"这个问题最多存活一个 cron 周期
+(2 分钟), 不需要 root。
 
 ## 移除开机广告
 
