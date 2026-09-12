@@ -131,6 +131,18 @@ HOME 是系统级按键, 应用只能吞掉自己界面里的按键 (认字页�
    计时的起点和心跳都写进 SharedPreferences, 服务重启后用心跳判断是"接着计"
    还是"被待机打断, 从头计"。
 
+6. **冷启动(完全断电后再开机)进不了看护页 —— 待机唤醒不受影响。**
+   待机唤醒走的是 ROM 自己的「唤醒首屏」设置(`settings_startup_source_custom_pkg_key`),
+   实测会把看护页拉起来; 但冷启动时看护自己发起的 `startActivity` 会被 ROM
+   静默丢掉(日志里连 `Abort` 都不打), 电视停在 VIDAA 桌面。试过并排除了两条路:
+   - `SYSTEM_ALERT_WINDOW` 每次开机被 ROM 复位成 `ignore`, 于是后台拉界面必被
+     `Abort background activity starts from <uid>` 拒 (服务里为此加了"开机后 3 分钟
+     反复顶一次"的兜底, 每次仍然被拒, 只能在换成能过这道检查之后才有用);
+   - 把看护设成桌面: manifest 里加了 HOME 过滤器, `cmd package set-home-activity`
+     和 `cmd role add-role-holder android.app.role.HOME com.awen.tvguard` 都执行成功
+     (角色确实变成看护), 但重启后依然进 VIDAA 桌面 —— 这个 ROM 的桌面是钉死的。
+   结论: 要控制冷启动第一屏只能 root 之后做(开机脚本 `am start`), 见根目录说明。
+
 ## 移除开机广告
 
 海信的开机广告**不是安卓应用放的**, 是固件里的原生播放器 (日志 tag `BootAd`,
