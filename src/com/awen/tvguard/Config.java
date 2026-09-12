@@ -24,6 +24,8 @@ final class Config {
     static final String KEY_LIMIT_MINUTES = "limit_minutes";
     static final String KEY_STATUS = "status";
     static final String KEY_BOOT_SESSION = "boot_session";
+    static final String KEY_COUNT_STARTED_ELAPSED = "count_started_elapsed";
+    static final String KEY_LAST_TICK_ELAPSED = "last_tick_elapsed";
 
     static final int DEFAULT_LIMIT_MINUTES = 15;
 

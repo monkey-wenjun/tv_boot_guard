@@ -33,6 +33,24 @@ final class Prefs {
         prefs(context).edit().putLong(Config.KEY_BOOT_SESSION, bootSession).apply();
     }
 
+    /** 本轮计时的起点(相对开机时间)。进程被杀后靠它把计时接回来。 */
+    static long countStartedElapsed(Context context) {
+        return prefs(context).getLong(Config.KEY_COUNT_STARTED_ELAPSED, 0L);
+    }
+
+    static void setCountStartedElapsed(Context context, long elapsed) {
+        prefs(context).edit().putLong(Config.KEY_COUNT_STARTED_ELAPSED, elapsed).apply();
+    }
+
+    /** 心跳: 最近一次服务还活着的时刻。 */
+    static long lastTickElapsed(Context context) {
+        return prefs(context).getLong(Config.KEY_LAST_TICK_ELAPSED, 0L);
+    }
+
+    static void setLastTickElapsed(Context context, long elapsed) {
+        prefs(context).edit().putLong(Config.KEY_LAST_TICK_ELAPSED, elapsed).apply();
+    }
+
     private static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences(Config.PREFS_NAME, Context.MODE_PRIVATE);
     }

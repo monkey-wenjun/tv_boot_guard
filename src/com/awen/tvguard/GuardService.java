@@ -3,6 +3,8 @@ package com.awen.tvguard;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
@@ -34,6 +36,8 @@ public class GuardService extends Service {
     private static final int REARM_JOB_EVERY_TICKS = 60;
     /** 待机超过这么多个 tick(2 × 5 秒)再亮屏, 才算"从待机唤醒" */
     private static final int WAKE_MIN_STANDBY_TICKS = 2;
+    /** 心跳超过这么久没更新, 就认为上次计时被系统回收打断了 */
+    private static final long HEARTBEAT_STALE_MS = 90_000L;
     /** 单次 tick 允许计入的最大时长, 超过说明进程被挂起过 */
     private static final long MAX_TICK_GAP_MS = Config.TICK_INTERVAL_MS * 3;
 
@@ -47,7 +51,8 @@ public class GuardService extends Service {
         }
     };
 
-    private long awakeMs = 0;
+    /** 本轮计时起点(相对开机时间), 0 表示没在计时 */
+    private long countingSince = 0;
     private long lastTickAt = 0;
     private int tickCount = 0;
     private int standbyTicks = 0;
@@ -77,6 +82,7 @@ public class GuardService extends Service {
         startForeground(NOTIFICATION_ID, buildNotification("正在启动"));
         lastTickAt = SystemClock.elapsedRealtime();
         BootJobScheduler.ensureAll(this);
+        restoreTimerIfFresh();
         handler.post(tick);
     }
 
@@ -112,6 +118,7 @@ public class GuardService extends Service {
         if (shuttingDown) {
             return;
         }
+        Prefs.setLastTickElapsed(this, now);
         if (!isInteractive()) {
             standbyTicks++;
             resetTimer("电视待机, 计时复位");
@@ -130,10 +137,10 @@ public class GuardService extends Service {
             return;
         }
 
-        if (awakeMs == 0) {
-            Log.i(Config.TAG, "开始计时, 阈值 " + Prefs.limitMinutes(this) + " 分钟");
+        if (countingSince == 0) {
+            startCounting(now);
         }
-        awakeMs += delta;
+        long awakeMs = now - countingSince;
         long limitMs = Prefs.limitMinutes(this) * 60_000L;
         publishStatus(awakeMs, limitMs);
         if (awakeMs >= limitMs) {
@@ -153,11 +160,62 @@ public class GuardService extends Service {
         }
     }
 
+    private void startCounting(long now) {
+        countingSince = now;
+        Prefs.setCountStartedElapsed(this, now);
+        Log.i(Config.TAG, "开始计时, 阈值 " + Prefs.limitMinutes(this) + " 分钟");
+        scheduleDeadlineAlarm();
+    }
+
     private void resetTimer(String reason) {
-        if (awakeMs != 0) {
+        if (countingSince != 0) {
             Log.i(Config.TAG, reason);
         }
-        awakeMs = 0;
+        countingSince = 0;
+        Prefs.setCountStartedElapsed(this, 0);
+        cancelDeadlineAlarm();
+    }
+
+    /**
+     * 服务被系统回收后重启时, 把没结束的计时接回来。
+     * 用心跳判断: 上次心跳太旧说明中间电视待机过(或被中断), 那就重新开始计。
+     */
+    private void restoreTimerIfFresh() {
+        long startedAt = Prefs.countStartedElapsed(this);
+        if (startedAt <= 0) {
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (now - Prefs.lastTickElapsed(this) > HEARTBEAT_STALE_MS) {
+            Log.i(Config.TAG, "上次计时被中断, 重新开始");
+            Prefs.setCountStartedElapsed(this, 0);
+            return;
+        }
+        countingSince = startedAt;
+        Log.i(Config.TAG, "接回上次计时, 已计入 " + (now - startedAt) / 1000 + " 秒");
+        scheduleDeadlineAlarm();
+    }
+
+    /** 关机闹钟: 即使进程被杀, 系统也会在到点时把应用拉起来执行关机。 */
+    private void scheduleDeadlineAlarm() {
+        AlarmManager alarmManager = getSystemService(AlarmManager.class);
+        if (alarmManager == null) {
+            return;
+        }
+        long triggerAt = countingSince + Prefs.limitMinutes(this) * 60_000L;
+        alarmManager.setExact(AlarmManager.ELAPSED_REALTIME, triggerAt, buildAlarmIntent());
+    }
+
+    private void cancelDeadlineAlarm() {
+        AlarmManager alarmManager = getSystemService(AlarmManager.class);
+        if (alarmManager != null) {
+            alarmManager.cancel(buildAlarmIntent());
+        }
+    }
+
+    private PendingIntent buildAlarmIntent() {
+        return PendingIntent.getBroadcast(this, 0,
+                new Intent(this, GuardAlarmReceiver.class), PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
     private void beginShutdown() {
@@ -181,7 +239,7 @@ public class GuardService extends Service {
                 }
                 if (attempt >= MAX_SHUTDOWN_ATTEMPTS) {
                     Log.w(Config.TAG, "三种方式都没能关掉电视, 稍后重新计时");
-                    awakeMs = 0;
+                    resetTimer("重新计时");
                     shuttingDown = false;
                     return;
                 }

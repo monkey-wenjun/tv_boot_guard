@@ -53,5 +53,9 @@
             android:name=".BootJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <receiver
+            android:name=".GuardAlarmReceiver"
+            android:exported="false" />
     </application>
 </manifest>
