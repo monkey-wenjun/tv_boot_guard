@@ -52,7 +52,7 @@ public class MainActivity extends Activity {
         applyLimitFromIntent();
         setContentView(buildContentView());
         GuardService.start(this);
-        BootJobScheduler.ensureScheduled(this);
+        BootJobScheduler.ensureAll(this);
     }
 
     @Override

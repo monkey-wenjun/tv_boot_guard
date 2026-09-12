@@ -27,6 +27,16 @@ final class Config {
 
     static final int DEFAULT_LIMIT_MINUTES = 15;
 
+    /**
+     * targetSdk 固定为 28 (见 AndroidManifest.xml)。
+     *
+     * Android 10 起禁止应用从后台启动界面, 判定依据是调用方自己的 targetSdk:
+     * 只有 targetSdk >= 29 才会被拦。海信这个 ROM 每次开机都会把
+     * SYSTEM_ALERT_WINDOW 这个豁免权限重置成 ignore, 靠权限走不通, 所以只能
+     * 用 targetSdk 28 这条豁免路径, 否则开机拉不起哔哩哔哩。
+     */
+    static final int BACKGROUND_START_EXEMPT_TARGET_SDK = 28;
+
     static final long TICK_INTERVAL_MS = 5000L;
 
     private Config() {

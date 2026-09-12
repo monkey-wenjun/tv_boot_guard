@@ -37,7 +37,7 @@ echo "[1/5] aapt2 link"
     -I "$ANDROID_JAR" \
     --manifest AndroidManifest.xml \
     --min-sdk-version 21 \
-    --target-sdk-version 30 \
+    --target-sdk-version 28 \
     --version-code 1 \
     --version-name "$VERSION_NAME"
 

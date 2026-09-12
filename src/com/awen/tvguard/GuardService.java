@@ -69,6 +69,7 @@ public class GuardService extends Service {
         createNotificationChannel();
         startForeground(NOTIFICATION_ID, buildNotification("正在启动"));
         lastTickAt = SystemClock.elapsedRealtime();
+        BootJobScheduler.ensureAll(this);
         handler.post(tick);
     }
 
