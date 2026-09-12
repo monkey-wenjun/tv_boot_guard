@@ -494,7 +494,7 @@ public class GuardService extends Service {
 
     /** 提示页文字 = 关机原因 + 剩余秒数, 每秒刷一次 */
     private void showCountdownNotice() {
-        NoticeActivity.show(this, currentNotice + "\n\n" + countdownLeft + " 秒后关机");
+        NoticeActivity.show(this, currentNotice, countdownLeft + " 秒后关机");
     }
 
     private String buildNotice(int reason) {
@@ -527,7 +527,9 @@ public class GuardService extends Service {
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
-                if (!isInteractive()) {
+                boolean interactive = isInteractive();
+                Log.i(Config.TAG, "第 " + attempt + " 次关机尝试后 isInteractive=" + interactive);
+                if (!interactive) {
                     Log.i(Config.TAG, "电视已关闭, 关机成功 (第 " + attempt + " 次尝试)");
                     publishStatus("已关机, 等待下次开机");
                     return;

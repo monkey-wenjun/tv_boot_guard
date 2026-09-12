@@ -341,8 +341,11 @@ public class MainActivity extends Activity {
         if (getIntent().getBooleanExtra(GuardService.EXTRA_RESTART_BILIBILI, false)) {
             GuardService.sendCommand(this, GuardService.EXTRA_RESTART_BILIBILI);
         }
+        if (getIntent().getBooleanExtra(GuardService.EXTRA_SHUTDOWN_NOW, false)) {
+            GuardService.sendCommand(this, GuardService.EXTRA_SHUTDOWN_NOW);
+        }
         if (getIntent().getBooleanExtra("show_notice", false)) {
-            NoticeActivity.show(this, "电视看护\n\n这是一条测试提示");
+            NoticeActivity.show(this, "电视看护\n\n这是一条测试提示", "10 秒后关机");
         }
         if (getIntent().getBooleanExtra("reset_study", false)) {
             // 让今天的字重新认一遍(调试/家长抽查用)
