@@ -58,6 +58,26 @@ ROM 恢复 -> 拉起 com.awen.tvguard/.MainActivity -> 看护等 NET_CAPABILITY_
 adb shell am start -n com.awen.tvguard/.MainActivity --ei limit_minutes 3
 ```
 
+## 观看中按主页键会被抓回来
+
+HOME 是系统级按键, 应用只能吞掉自己界面里的按键 (认字页里连"返回"都进不来),
+拦不住遥控器的 HOME。所以走"抓回来"这条路:
+
+```
+每个 tick(5 秒) 看一眼前台 -> 不是哔哩哔哩 -> 回桌面 -> killBackgroundProcesses
+-> 重新冷启动哔哩哔哩
+```
+
+两个必须注意的点 (都是实测踩出来的):
+
+- **前提是 `SYSTEM_ALERT_WINDOW=allow`** (见上面第 3 条坑)。没有它, 那个
+  `startActivity` 会被 ROM 静默丢弃, 日志里只有一条 `Abort background activity
+  starts`, 表面上"拉起了"其实什么都没发生。
+- **拉回之后要压住 25 秒冷却 + 20 秒稳定期**。冷启动的十几秒里前台还挂在桌面上,
+  只看一眼就解除冷却会变成"刚拉起来又被杀掉"的循环 (实测每 5 秒杀一次,
+  哔哩哔哩永远起不来)。所以 `GuardService` 里要等哔哩哔哩连续待住 20 秒
+  才认为拉回成功、允许下一次拉回。
+
 ## 为什么关机要绕路
 
 `android.permission.SHUTDOWN` 的 protectionLevel 是 `signature|privileged`,
@@ -80,12 +100,21 @@ adb shell am start -n com.awen.tvguard/.MainActivity --ei limit_minutes 3
    解决: 电视上进「小聚助手 → 权限管理 / 启动管理」(`AppStartManagerActivity`),
    把「电视看护」打开 —— ROM 会写它自己的开机白名单, 之后接收器不再被禁用。
 
-2. **Android 10+ 禁止后台启动界面, 判定依据是调用方自己的 targetSdk。**
-   targetSdk >= 29 时拉起哔哩哔哩会被 `Abort background activity starts` 拦掉,
-   日志里能直接看到。因此把 targetSdk 固定为 28 (见 AndroidManifest.xml)。
+2. **后台启动界面会被 ROM 拦掉, 而且这里的判定跟 targetSdk 无关。**
+   一般 Android 10+ 的规则是「targetSdk >= 29 才拦」, 所以最初把 targetSdk 固定
+   成 28 (见 AndroidManifest.xml)。但实测 (2026-09-12) 这台 ROM 照样拦:
+   targetSdk=28 的看护服务发起的 `startActivity` 一样打日志
+   `Abort background activity starts from <uid>`, 界面纹丝不动 ——
+   表现为「按主页键跑掉了就再也拉不回哔哩哔哩」。
+   唯一验证可行的豁免是第 3 条的 `SYSTEM_ALERT_WINDOW`。
 
-3. **`SYSTEM_ALERT_WINDOW` 这个豁免权限每次开机都被 ROM 重置成 `ignore`**,
-   靠它走不通, 这也是最终选 targetSdk 28 而不是申请权限的原因。
+3. **`SYSTEM_ALERT_WINDOW` 是让后台能拉起界面的唯一开关, 但会被 ROM 重置。**
+   实测 `appops set com.awen.tvguard SYSTEM_ALERT_WINDOW allow` 之后, 上面那条
+   `Abort background activity starts` 立刻消失, 按主页键 12 秒内就被抓回哔哩哔哩;
+   而在它被复位成 `ignore` 的状态下同一个动作只会打印一条 Abort 日志、什么也不发生。
+   ROM 会在开机/重装后把它退回 `ignore`, 所以这条要跟第 1 条的开机白名单一起,
+   在每次开机后重新授予 —— 目前靠 adb 手工补, 长期做法是 root 后用 Magisk
+   `service.sh` 开机执行一次 `appops set ...`。
 
 4. **JobScheduler 周期任务的首次执行是从开机时刻起算的**, 实测开机 963 秒才醒,
    拿它当开机触发会迟到 16 分钟。所以改用「一次性 + `overrideDeadline(0)`」任务
@@ -319,7 +348,7 @@ tools/tv-key.sh 26        # 也可以直接给 keycode
 ```bash
 adb connect 192.168.1.162:5555
 adb install -r build/tv_boot_guard_1.1.apk
-adb shell appops set com.awen.tvguard SYSTEM_ALERT_WINDOW allow   # 可选, 与 targetSdk 28 双保险
+adb shell appops set com.awen.tvguard SYSTEM_ALERT_WINDOW allow   # 必须: 没有它看护无法把哔哩哔哩拉回前台
 adb shell appops set com.awen.tvguard GET_USAGE_STATS allow       # 判断哔哩哔哩是否已在前台
 # 关键一步: 唤醒时让 ROM 拉起看护(而不是哔哩哔哩), 见「唤醒时不能撞上断网窗口」
 adb shell settings put system settings_startup_source_custom_pkg_key com.awen.tvguard

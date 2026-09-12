@@ -217,6 +217,11 @@ final class BilibiliLauncher {
         restartProcess(context.getApplicationContext());
     }
 
+    /** 是否还有一次拉起/重启流程在跑 —— 它自己的轮询会把哔哩哔哩带回前台。 */
+    static synchronized boolean isRunning() {
+        return running;
+    }
+
     /** 先把桌面叫到前台, 杀掉后台进程, 再重新拉起。 */
     private static void restartProcess(final Context context) {
         Log.i(Config.TAG, "重启哔哩哔哩进程(回桌面 -> 杀后台进程 -> 重新拉起)");

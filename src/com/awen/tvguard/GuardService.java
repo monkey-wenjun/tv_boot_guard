@@ -64,6 +64,13 @@ public class GuardService extends Service {
     private static final long PULL_BACK_DELAY_MS = 800L;
     /** 拉回后冷却多久才允许再拉: 重启哔哩哔哩(回桌面->杀进程->冷启动)要十几秒 */
     private static final long PULL_BACK_COOLDOWN_MS = 25_000L;
+    /**
+     * 拉回之后, 哔哩哔哩要在前台站住这么久才算"真的回来了"。
+     *
+     * 冷启动那十几秒里前台还挂在桌面上, 只要瞄到一眼就解除冷却, 就会变成
+     * "刚拉起来又被杀掉"的循环(实测: 每 5 秒一次, 哔哩哔哩永远起不来)。
+     */
+    private static final long PULL_BACK_STABLE_MS = 20_000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
@@ -116,6 +123,8 @@ public class GuardService extends Service {
     private boolean pullBackPosted = false;
     /** 距上次拉回不足这个间隔就不再拉: 重启哔哩哔哩本身要十几秒, 期间 tick 看到的还是桌面 */
     private long nextPullBackAtElapsed = 0L;
+    /** 哔哩哔哩这次连续待在前台的起点, 0 表示此刻不在前台 */
+    private long bilibiliForegroundSince = 0L;
 
     public static void start(Context context) {
         startService(context, new Intent(context, GuardService.class));
@@ -277,10 +286,12 @@ public class GuardService extends Service {
 
         // 只有真正进到哔哩哔哩里才计时: 看护自己的页面、VIDAA 桌面、设置界面都不算
         if (!ForegroundApp.isForeground(this, Config.BILIBILI_PACKAGE)) {
+            bilibiliForegroundSince = 0L;
             // 观看中按主页键之类跑掉了(应用拦不住系统级 HOME): 持续往回拉,
             // 不能拉一次就放弃、任由孩子在桌面/设置里逛。会话时间照走——
             // 逛的每一秒都计入本轮额度, 这是"按主页键没用"的代价。
-            if (watchingSession && !shuttingDown && now >= nextPullBackAtElapsed) {
+            if (watchingSession && !shuttingDown && now >= nextPullBackAtElapsed
+                    && !BilibiliLauncher.isRunning()) {
                 String foreground = ForegroundApp.currentPackage(this);
                 if (foreground != null && !Config.PACKAGE_NAME.equals(foreground)) {
                     Log.i(Config.TAG, "观看中跑去看别的(" + foreground + "), 拉回哔哩哔哩");
@@ -316,7 +327,13 @@ public class GuardService extends Service {
             startCounting(now);
         }
         watchingSession = true;
-        nextPullBackAtElapsed = 0L;
+        if (bilibiliForegroundSince == 0L) {
+            bilibiliForegroundSince = now;
+        }
+        // 站得住才解除冷却, 否则冷启动期间的一两次"回到前台"会让拉回循环起来
+        if (now - bilibiliForegroundSince >= PULL_BACK_STABLE_MS) {
+            nextPullBackAtElapsed = 0L;
+        }
         long awakeMs = now - countingSince;
         long limitMs = Prefs.limitMinutes(this) * 60_000L;
         publishStatus(awakeMs, limitMs);
