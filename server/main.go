@@ -65,6 +65,15 @@ type Data struct {
 	Config       Config `json:"config"`
 	State        State  `json:"state"`
 	StateUpdated int64  `json:"state_updated"`
+	// 字库轮换(见 words.go): Words 顺序即由简到难的学习顺序;
+	// 从 WordStart 那天起每天前进一格, WordOffset 是起始下标。
+	Words      []string `json:"words"`
+	WordStart  string   `json:"word_start"`
+	WordOffset int      `json:"word_offset"`
+	// 服务端自己用的轮换状态: CurrentDate 是已翻到的日期,
+	// ServedWord 是已通知电视的字 —— 两个字不等就说明电视该来取新配置了。
+	CurrentDate string `json:"current_date"`
+	ServedWord  string `json:"served_word"`
 }
 
 func defaultData() Data {
@@ -276,6 +285,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, code int, message 
 }
 
 func configLines(data Data) []string {
+	today := todayStr(time.Now())
+	word, _ := effectiveWord(&data, today)
 	return []string{
 		"ok=1",
 		fmt.Sprintf("version=%d", data.Version),
@@ -283,7 +294,8 @@ func configLines(data Data) []string {
 		fmt.Sprintf("session=%d", data.Config.Session),
 		fmt.Sprintf("daily=%d", data.Config.Daily),
 		fmt.Sprintf("cooldown=%d", data.Config.Cooldown),
-		"word=" + data.Config.Word,
+		"word=" + word,
+		"study_date=" + today,
 		fmt.Sprintf("study_wait=%d", data.Config.StudyWait),
 	}
 }
@@ -352,13 +364,16 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		data := s.store.snapshot()
+		// 先翻篇: 跨天换字/手动指定过期都在这里处理, 字变了版本号会自增
+		data := s.store.rollover()
 		if wantsText(r) {
 			writeText(w, configLines(data))
 			return
 		}
+		word, source := effectiveWord(&data, todayStr(time.Now()))
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok": true, "version": data.Version, "config": data.Config,
+			"today_word": word, "today_source": source,
 		})
 	case http.MethodPost:
 		if s.effectiveToken(r, token) != s.adminToken {
