@@ -43,6 +43,7 @@ echo "[1/5] aapt2 compile + link"
     --target-sdk-version 28 \
     --version-code 1 \
     --version-name "$VERSION_NAME" \
+    --replace-version \
     "$BUILD_DIR/res.zip"
 
 echo "[2/5] javac"
