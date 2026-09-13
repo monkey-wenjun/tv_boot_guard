@@ -184,6 +184,29 @@ HOME 是系统级按键, 应用只能吞掉自己界面里的按键 (认字页�
    com.awen.tvguard 2001` 就能把服务叫回来, 而且不碰屏幕(小孩正看着的时候
    别抢画面)。
 
+## 服务端兜底: 46 上的自动关机 (tv-auto-off)
+
+看护 app 自己被卸掉/进程被杀的时候, 电视上就没人管了。所以 46 上还有一份
+**纯服务端**的兜底, 每 30 秒轮询一次电视(脚本每分钟跑一次), 由 cron 拉起:
+
+```
+* * * * * /home/wenjun/tv-auto-off/tv_auto_off.sh >/dev/null 2>&1
+```
+
+- **单次 15 分钟**: 电视处于唤醒态满 15 分钟 → 关机; 待机/断开则计时复位,
+  下次开机重新计(`seen_since`)。和看护 app 的"单次 15 分钟"是同一个口径;
+- **当日累计 30 分钟**(2026-09-13 新加): 每轮把"距上次检查这段亮屏时间"记到当天
+  的账上(`state/daily_date` + `state/daily_used`), 跨零点清零; 到 30 分钟直接关机。
+  新的一天第一次记账时, 会先读看护 app 在 `:8799/status` 上报的 `used_ms` 当起点,
+  这样两边不会各算各的;
+- 和看门狗一样走 `~/bin/adb`(脚本里写死), cron 的 PATH 里没有 adb 也不影响;
+- 仓库里这份是 `tools/tv-auto-off.sh`, 部署位置 `46:~/tv-auto-off/tv_auto_off.sh`
+  (state/ 与日志留在那边)。查看: `~/tv-auto-off/tv_auto_off.sh status`;
+  试跑不关机: `TV_DRY_RUN=1 ./tv_auto_off.sh run`; 立刻关: `./tv_auto_off.sh off-now`。
+
+> 注意: 这个脚本和看护 app 都记"单次/当日", 谁都可能先到点 —— 谁先到谁关,
+> 关机用 `svc power shutdown`(待机), 所以是幂等的。
+
 ## 移除开机广告
 
 海信的开机广告**不是安卓应用放的**, 是固件里的原生播放器 (日志 tag `BootAd`,
