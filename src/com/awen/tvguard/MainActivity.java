@@ -60,6 +60,8 @@ public class MainActivity extends Activity {
      * 190sp 的大字会顶掉小半个屏(实测), 而电视上那个字号是正好的。
      */
     private static final float LAYOUT_SHORT_SIDE_DP = 540f;
+    /** 看护服务自己把认字页顶回来时带的标记: 这种 intent 不算"重新进入系统" */
+    private static final String EXTRA_BRING_UP = "bring_up";
 
     /** 确定键按下的时刻, 0 = 没按着 */
     private long okDownAtElapsed = 0L;
@@ -116,9 +118,7 @@ public class MainActivity extends Activity {
         getWindow().setBackgroundDrawable(new ColorDrawable(BACKGROUND_COLOR));
         applyDebugLimitFromIntent();
         applyDebugCommands();
-        // 每次"进入系统"都重新摆一遍认字页: 家长要的是当天不管什么时候开机/唤醒,
-        // 第一屏都是今天的字, 不是"当天认过一次就免了"。
-        StudyWords.armGate(this);
+        armGateIfEntered();
         // ROM 每次从待机恢复都会先 reset 网卡, 所以"界面一起来就没网"基本就是
         // 被唤醒拉起来的。这时要等网络真正连通再拉哔哩哔哩, 否则它会卡在错误页。
         launchedByResume = !NetStatus.isOnline(this);
@@ -232,6 +232,10 @@ public class MainActivity extends Activity {
     static void bringUp(android.content.Context context) {
         Intent intent = new Intent(context, MainActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        // 标记成"自己人顶回来的": 服务为了把人抓回认字页会反复发这个 intent,
+        // 每次都算一次"重新进入"的话, 孩子刚按完按钮 0.8 秒后认字页又会被顶回来
+        // (实测踩到: 按完"我学会啦"→ 页面上去了 → 下一拍又回到认字页, 倒计时重来)。
+        intent.putExtra(EXTRA_BRING_UP, true);
         try {
             context.startActivity(intent);
         } catch (Exception e) {
@@ -256,10 +260,24 @@ public class MainActivity extends Activity {
         setIntent(intent);
         applyDebugLimitFromIntent();
         applyDebugCommands();
-        // 界面已经开着时"再进来"一次(唤醒首屏、家长重新打开、服务顶回来)同样要认字
-        StudyWords.armGate(this);
+        armGateIfEntered();
         handleStartFlow();
         refreshStatusText();
+    }
+
+    /**
+     * 这一次是不是"重新进入系统"(冷启动、待机唤醒被 ROM 拉起、家长从桌面点开)?
+     *
+     * 是的话就把认字页重新武装一遍 —— 家长要的是当天不管什么时候开机/唤醒, 第一屏
+     * 都是今天的字, 不是"当天认过一次就免了"。
+     * 但看护服务为了把人抓回来会反复顶这个页面, 那种 intent 带 {@link #EXTRA_BRING_UP},
+     * 不算重新进入(否则刚按完按钮又会被顶回认字页)。
+     */
+    private void armGateIfEntered() {
+        if (getIntent().getBooleanExtra(EXTRA_BRING_UP, false)) {
+            return;
+        }
+        StudyWords.armGate(this);
     }
 
     /**

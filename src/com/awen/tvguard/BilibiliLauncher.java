@@ -63,8 +63,38 @@ final class BilibiliLauncher {
     private static boolean gateShown = false;
     private static long startedAtElapsed = 0L;
     private static long onlineSinceElapsed = 0L;
+    /** 这台设备上该拉起的包名(电视版/手机版), 查一次记着 */
+    private static String resolvedPackage = null;
 
     private BilibiliLauncher() {
+    }
+
+    /**
+     * 这台设备上该拉起的哔哩哔哩: 电视版(云视听小电视)优先; 电视上没装、但手机上
+     * 那个哔哩哔哩装着(看护被装到手机/平板上试流程时), 就用手机版兜底。
+     * 两个都没装就返回电视版包名, 调用方会打"找不到哔哩哔哩"。
+     */
+    static synchronized String targetPackage(Context context) {
+        if (resolvedPackage == null) {
+            if (isInstalled(context, Config.BILIBILI_PACKAGE)) {
+                resolvedPackage = Config.BILIBILI_PACKAGE;
+            } else if (isInstalled(context, Config.BILIBILI_PHONE_PACKAGE)) {
+                resolvedPackage = Config.BILIBILI_PHONE_PACKAGE;
+                Log.i(Config.TAG, "没装电视版哔哩哔哩, 用 " + Config.BILIBILI_PHONE_PACKAGE);
+            } else {
+                return Config.BILIBILI_PACKAGE;
+            }
+        }
+        return resolvedPackage;
+    }
+
+    private static boolean isInstalled(Context context, String packageName) {
+        try {
+            context.getPackageManager().getPackageInfo(packageName, 0);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** 开机场景: 等网络就绪后把哔哩哔哩拉起来。 */
@@ -156,7 +186,7 @@ final class BilibiliLauncher {
         boolean networkStable = onlineSinceElapsed != 0L
                 && now - onlineSinceElapsed >= NETWORK_SETTLE_MS;
         boolean networkReady = networkStable || now - startedAtElapsed >= NETWORK_WAIT_MS;
-        boolean foreground = ForegroundApp.isForeground(context, Config.BILIBILI_PACKAGE);
+        boolean foreground = ForegroundApp.isForeground(context, targetPackage(context));
 
         if (!networkReady) {
             Log.i(Config.TAG, "网络还没稳定就绪(" + NetStatus.describe(context) + "), 再等等");
@@ -243,7 +273,7 @@ final class BilibiliLauncher {
                     return;
                 }
                 try {
-                    manager.killBackgroundProcesses(Config.BILIBILI_PACKAGE);
+                    manager.killBackgroundProcesses(targetPackage(context));
                     Log.i(Config.TAG, "已杀掉哔哩哔哩后台进程");
                 } catch (Exception e) {
                     Log.w(Config.TAG, "杀掉哔哩哔哩进程失败", e);
@@ -264,7 +294,9 @@ final class BilibiliLauncher {
     static void launchNow(Context context) {
         Intent intent = buildLaunchIntent(context);
         if (intent == null) {
-            Log.w(Config.TAG, "找不到哔哩哔哩, 跳过自启");
+            String packageName = targetPackage(context);
+            Log.w(Config.TAG, "找不到哔哩哔哩(" + packageName + "), 跳过自启");
+            Prefs.setStatus(context, "没找到哔哩哔哩（" + packageName + " 没装）");
             return;
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -277,15 +309,20 @@ final class BilibiliLauncher {
     }
 
     private static Intent buildLaunchIntent(Context context) {
+        String packageName = targetPackage(context);
         PackageManager packageManager = context.getPackageManager();
-        Intent intent = packageManager.getLaunchIntentForPackage(Config.BILIBILI_PACKAGE);
+        Intent intent = packageManager.getLaunchIntentForPackage(packageName);
         if (intent != null) {
             return intent;
         }
         // 有些固件把 Launcher 入口藏在 LEANBACK 分类下, 这里显式兜一次
+        // (这条只对电视版有意义: 手机版没有这个 Activity)
+        if (!Config.BILIBILI_PACKAGE.equals(packageName)) {
+            return null;
+        }
         Intent explicit = new Intent(Intent.ACTION_MAIN);
         explicit.addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
-        explicit.setComponent(new ComponentName(Config.BILIBILI_PACKAGE, Config.BILIBILI_ACTIVITY));
+        explicit.setComponent(new ComponentName(packageName, Config.BILIBILI_ACTIVITY));
         return packageManager.resolveActivity(explicit, 0) != null ? explicit : null;
     }
 }

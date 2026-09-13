@@ -13,6 +13,11 @@ final class Config {
     /** 哔哩哔哩电视版(云视听小电视) */
     static final String BILIBILI_PACKAGE = "com.xiaodianshi.tv.yst";
     static final String BILIBILI_ACTIVITY = "com.xiaodianshi.tv.yst.ui.main.MainActivity";
+    /**
+     * 手机上那个哔哩哔哩。看护装到手机/平板上试流程时用它兜底(电视上没这个包,
+     * 走上面的电视版)。
+     */
+    static final String BILIBILI_PHONE_PACKAGE = "tv.danmaku.bili";
 
     /** VIDAA 中间件关机广播, 宿主 TVServices 持有 android.permission.SHUTDOWN */
     static final String ACTION_VIDAA_SHUTDOWN = "com.jamdeo.intent.CAN_TV_API_SHUTDOWN";

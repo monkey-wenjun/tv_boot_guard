@@ -259,7 +259,7 @@ public class GuardService extends Service {
             } else if (Config.PACKAGE_NAME.equals(bootForeground)) {
                 bootPageShown = true;
                 Log.i(Config.TAG, "看护页面已在前台, 冷启动兜底结束");
-            } else if (Config.BILIBILI_PACKAGE.equals(bootForeground)) {
+            } else if (bilibiliPackage().equals(bootForeground)) {
                 bootPageShown = true;
                 Log.i(Config.TAG, "哔哩哔哩已经起来了, 冷启动兜底结束");
             } else if (now < bootPageWatchUntil) {
@@ -314,7 +314,7 @@ public class GuardService extends Service {
             // 认字页可能被主页键顶掉(应用拦不住系统级 HOME), 跑去看别的就拉回来
             String foreground = ForegroundApp.currentPackage(this);
             if (!Config.PACKAGE_NAME.equals(foreground)
-                    && !Config.BILIBILI_PACKAGE.equals(foreground)) {
+                    && !bilibiliPackage().equals(foreground)) {
                 Log.i(Config.TAG, "还没认字就跑去看别的(" + foreground + "), 拉回认字页");
                 pullBackSoon(new Runnable() {
                     @Override
@@ -322,7 +322,7 @@ public class GuardService extends Service {
                         MainActivity.bringUp(GuardService.this);
                     }
                 });
-            } else if (Config.BILIBILI_PACKAGE.equals(foreground)) {
+            } else if (bilibiliPackage().equals(foreground)) {
                 Log.i(Config.TAG, "还没认今天的字, 把认字页叫到前面");
                 pullBackSoon(new Runnable() {
                     @Override
@@ -335,7 +335,7 @@ public class GuardService extends Service {
         }
 
         // 只有真正进到哔哩哔哩里才计时: 看护自己的页面、VIDAA 桌面、设置界面都不算
-        if (!ForegroundApp.isForeground(this, Config.BILIBILI_PACKAGE)) {
+        if (!ForegroundApp.isForeground(this, bilibiliPackage())) {
             bilibiliForegroundSince = 0L;
             // 观看中按主页键之类跑掉了(应用拦不住系统级 HOME): 持续往回拉,
             // 不能拉一次就放弃、任由孩子在桌面/设置里逛。会话时间照走——
@@ -406,7 +406,7 @@ public class GuardService extends Service {
      */
     private boolean shouldWaitForEpisode() {
         return playbackActive
-                && ForegroundApp.isForeground(this, Config.BILIBILI_PACKAGE);
+                && ForegroundApp.isForeground(this, bilibiliPackage());
     }
 
     /** 每 tick 看一次有没有音频在播(哔哩哔哩播视频时会占住媒体流)。 */
@@ -520,7 +520,7 @@ public class GuardService extends Service {
         // 只在"断网窗口内起来"的哔哩哔哩才需要救: 早了(在断网前就在前台)不用管,
         // 晚了(网络恢复后我们才拉起来的)说明它是带着网启动的, 也不用管。
         // 前面留一个 tick 的宽容: 我们察觉断网本身就会晚几秒。
-        long foregroundAt = ForegroundApp.lastForegroundWall(this, Config.BILIBILI_PACKAGE);
+        long foregroundAt = ForegroundApp.lastForegroundWall(this, bilibiliPackage());
         boolean startedOffline = foregroundAt >= offlineAt - Config.TICK_INTERVAL_MS
                 && foregroundAt <= recoveredAt;
         if (startedOffline) {
@@ -721,6 +721,11 @@ public class GuardService extends Service {
     private boolean isInteractive() {
         PowerManager powerManager = getSystemService(PowerManager.class);
         return powerManager != null && powerManager.isInteractive();
+    }
+
+    /** 这台设备上该拉起的哔哩哔哩: 电视版优先, 手机上没装电视版就用手机版兜底 */
+    private String bilibiliPackage() {
+        return BilibiliLauncher.targetPackage(this);
     }
 
     private void createNotificationChannel() {

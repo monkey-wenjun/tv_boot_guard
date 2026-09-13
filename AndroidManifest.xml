@@ -24,6 +24,7 @@
     <!-- Android 11 的包可见性限制: 需要显式声明才能查到哔哩哔哩 -->
     <queries>
         <package android:name="com.xiaodianshi.tv.yst" />
+        <package android:name="tv.danmaku.bili" />
     </queries>
 
     <application
