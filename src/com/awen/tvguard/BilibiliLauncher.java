@@ -122,11 +122,12 @@ final class BilibiliLauncher {
             Log.i(Config.TAG, "拉起流程已取消");
             return;
         }
-        if (StudyWords.pendingToday(context)) {
-            // 每天的第一个字还没认: 先把认字页摆到前面, 认完才给看
+        if (StudyWords.gatePending(context)) {
+            // 这一轮的字还没认(每天第一个字, 或者这次开机/唤醒还没按过按钮):
+            // 先把认字页摆到前面, 认完才给看
             if (!gateShown) {
                 gateShown = true;
-                Log.i(Config.TAG, "今天的字(" + StudyWords.today(context) + ")还没认, 先显示认字页");
+                Log.i(Config.TAG, "今天的字(" + StudyWords.today(context) + ")这一轮还没过, 先显示认字页");
                 Intent gate = new Intent(context, MainActivity.class);
                 gate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 try {

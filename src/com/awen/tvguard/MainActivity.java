@@ -54,9 +54,17 @@ public class MainActivity extends Activity {
     private static final long RUNNING_OUT_MS = 5 * 60_000L;
     /** 家长入口: 在认字页按住确定键这么久, 放行去 VIDAA 桌面 */
     private static final long PARENT_EXIT_HOLD_MS = 5000L;
+    /**
+     * 版面基准: 电视那块屏(1920x1080 @320dpi)短边是 540dp, 上面各档字号都是按它
+     * 定的。换到手机/平板上要按自己屏幕的短边等比缩放 —— 直接用 sp 的话, 手机上
+     * 190sp 的大字会顶掉小半个屏(实测), 而电视上那个字号是正好的。
+     */
+    private static final float LAYOUT_SHORT_SIDE_DP = 540f;
 
     /** 确定键按下的时刻, 0 = 没按着 */
     private long okDownAtElapsed = 0L;
+    /** 这屏幕上"电视字号"要乘的倍数(见 {@link #LAYOUT_SHORT_SIDE_DP}) */
+    private float uiScale = 1f;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refresh = new Runnable() {
@@ -103,10 +111,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        uiScale = computeUiScale();
         // 连窗口背景一起刷成深色, 免得启动瞬间闪白底
         getWindow().setBackgroundDrawable(new ColorDrawable(BACKGROUND_COLOR));
         applyDebugLimitFromIntent();
         applyDebugCommands();
+        // 每次"进入系统"都重新摆一遍认字页: 家长要的是当天不管什么时候开机/唤醒,
+        // 第一屏都是今天的字, 不是"当天认过一次就免了"。
+        StudyWords.armGate(this);
         // ROM 每次从待机恢复都会先 reset 网卡, 所以"界面一起来就没网"基本就是
         // 被唤醒拉起来的。这时要等网络真正连通再拉哔哩哔哩, 否则它会卡在错误页。
         launchedByResume = !NetStatus.isOnline(this);
@@ -120,6 +132,20 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         handler.post(refresh);
+        resumeWaitCountdown();
+    }
+
+    /**
+     * onPause 里把倒计时停了, 回到前台得接着走 —— 否则认字页被 HOME 键顶掉一次,
+     * 再回来按钮就永远停在"还要等 N 秒"上(这个坑手机上实测到了)。
+     */
+    private void resumeWaitCountdown() {
+        if (waitRemaining <= 0 || showingBlocked || gateSection == null
+                || gateSection.getVisibility() != View.VISIBLE) {
+            return;
+        }
+        handler.removeCallbacks(waitTick);
+        handler.postDelayed(waitTick, 1000L);
     }
 
     /**
@@ -230,6 +256,8 @@ public class MainActivity extends Activity {
         setIntent(intent);
         applyDebugLimitFromIntent();
         applyDebugCommands();
+        // 界面已经开着时"再进来"一次(唤醒首屏、家长重新打开、服务顶回来)同样要认字
+        StudyWords.armGate(this);
         handleStartFlow();
         refreshStatusText();
     }
@@ -237,7 +265,7 @@ public class MainActivity extends Activity {
     /**
      * 起来之后该干嘛:
      *   今日额度用完 / 还没到间隔 -> 提示 + 待机;
-     *   今天的字还没认 -> 停在认字页等孩子按按钮;
+     *   这一轮还没认字 -> 停在认字页等孩子按按钮;
      *   都通过 -> 拉起哔哩哔哩。
      */
     private void handleStartFlow() {
@@ -249,7 +277,8 @@ public class MainActivity extends Activity {
             GuardService.sendCommand(this, GuardService.EXTRA_SHUTDOWN_BLOCKED);
             return;
         }
-        if (StudyWords.pendingToday(this)) {
+        // 每次进入都先看今天的字: 开机、待机唤醒、家长重新打开, 都是这一页
+        if (StudyWords.gatePending(this)) {
             showGate();
             return;
         }
@@ -269,18 +298,28 @@ public class MainActivity extends Activity {
         if (gateSection == null) {
             return;
         }
-        gateTitleView.setText("今天要认的字");
-        gateHintView.setText("先认一认, 再写一写");
-        gateHintView.setVisibility(View.VISIBLE);
         String word = StudyWords.today(this);
+        // 已经摆着同一个字就别重来: 服务/ROM 会把认字页反复顶到前台(每次都走
+        // onNewIntent -> handleStartFlow), 每次都重置倒计时的话按钮永远等不到头
+        // (手机上实测: 每 5 秒被顶一次, 倒计时一直在 60 秒)。
+        boolean alreadyShowing = !showingBlocked
+                && gateSection.getVisibility() == View.VISIBLE
+                && word.equals(String.valueOf(gateWordView.getText()));
+        gateTitleView.setText("今天要认的字");
+        gateHintView.setText(StudyWords.learnedToday(this)
+                ? "今天已经认过啦，再读一遍就能看"
+                : "先认一认, 再写一写");
+        gateHintView.setVisibility(View.VISIBLE);
         gateWordView.setText(word);
         // 两个字的话字号小一点, 免得顶出屏幕
-        gateWordView.setTextSize(word.length() > 1 ? 120f : 190f);
+        gateWordView.setTextSize(sp(word.length() > 1 ? 120f : 190f));
         learnedButton.setVisibility(View.VISIBLE);
         gateSection.setVisibility(View.VISIBLE);
         statusSection.setVisibility(View.GONE);
-        startWaitCountdown();
-        Log.i(Config.TAG, "今天要认的字: " + StudyWords.today(this) + ", 认完才开哔哩哔哩");
+        if (!alreadyShowing) {
+            startWaitCountdown();
+            Log.i(Config.TAG, "今天要认的字: " + word + ", 认完才开哔哩哔哩");
+        }
         showingBlocked = false;
     }
 
@@ -335,7 +374,7 @@ public class MainActivity extends Activity {
         gateTitleView.setText("现在还不能看");
         gateHintView.setVisibility(View.GONE);
         learnedButton.setVisibility(View.GONE);
-        gateWordView.setTextSize(text.length() > 16 ? 44f : 56f);
+        gateWordView.setTextSize(text.length() > 16 ? sp(44f) : sp(56f));
         gateWordView.setText(text);
         gateSection.setVisibility(View.VISIBLE);
         statusSection.setVisibility(View.GONE);
@@ -355,6 +394,7 @@ public class MainActivity extends Activity {
     /** 孩子点了"我学会啦": 记下来, 然后才去开哔哩哔哩 */
     private void onLearned() {
         StudyWords.markLearned(this);
+        StudyWords.clearGate(this);
         Log.i(Config.TAG, "孩子认完了今天的字: " + StudyWords.today(this));
         hideGate();
         refreshStatusText();
@@ -393,7 +433,8 @@ public class MainActivity extends Activity {
     private View buildContentView() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(80, 48, 80, 48);
+        root.setPadding(Math.round(80 * uiScale), Math.round(48 * uiScale),
+                Math.round(80 * uiScale), Math.round(48 * uiScale));
         root.setBackgroundColor(BACKGROUND_COLOR);
 
         root.addView(buildGateSection());
@@ -412,24 +453,25 @@ public class MainActivity extends Activity {
         gateSection.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        gateTitleView = buildText("今天要认的字", 26f, TITLE_COLOR, Gravity.CENTER);
+        gateTitleView = buildText("今天要认的字", sp(26f), TITLE_COLOR, Gravity.CENTER);
         gateSection.addView(gateTitleView);
 
-        gateWordView = buildText("", 190f, MAIN_COLOR, Gravity.CENTER);
-        gateWordView.setPadding(0, 24, 0, 24);
+        gateWordView = buildText("", sp(190f), MAIN_COLOR, Gravity.CENTER);
+        gateWordView.setPadding(0, Math.round(24 * uiScale), 0, Math.round(24 * uiScale));
         gateSection.addView(gateWordView);
 
-        gateHintView = buildText("先认一认, 再写一写", 24f, PARAM_COLOR, Gravity.CENTER);
+        gateHintView = buildText("先认一认, 再写一写", sp(24f), PARAM_COLOR, Gravity.CENTER);
         gateSection.addView(gateHintView);
 
         learnedButton = new Button(this);
         learnedButton.setText("我学会啦，也会写了");
-        learnedButton.setTextSize(28f);
+        learnedButton.setTextSize(sp(28f));
         learnedButton.setTextColor(0xFF0D1117);
         learnedButton.setBackgroundColor(BUTTON_COLOR);
         learnedButton.setAllCaps(false);
         learnedButton.setFocusable(true);
-        learnedButton.setPadding(48, 24, 48, 24);
+        learnedButton.setPadding(Math.round(48 * uiScale), Math.round(24 * uiScale),
+                Math.round(48 * uiScale), Math.round(24 * uiScale));
         learnedButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
@@ -438,12 +480,12 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        buttonParams.topMargin = 32;
+        buttonParams.topMargin = Math.round(32 * uiScale);
         learnedButton.setLayoutParams(buttonParams);
         gateSection.addView(learnedButton);
 
-        gateFooter = buildText("", 22f, DIM_COLOR, Gravity.CENTER);
-        gateFooter.setPadding(0, 40, 0, 0);
+        gateFooter = buildText("", sp(22f), DIM_COLOR, Gravity.CENTER);
+        gateFooter.setPadding(0, Math.round(40 * uiScale), 0, 0);
         gateSection.addView(gateFooter);
         return gateSection;
     }
@@ -455,21 +497,37 @@ public class MainActivity extends Activity {
         statusSection.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        statusSection.addView(buildText("电视看护", 22f, TITLE_COLOR, Gravity.START));
+        statusSection.addView(buildText("电视看护", sp(22f), TITLE_COLOR, Gravity.START));
 
-        reminderView = buildText("", 46f, MAIN_COLOR, Gravity.START);
+        reminderView = buildText("", sp(46f), MAIN_COLOR, Gravity.START);
         statusSection.addView(reminderView);
 
-        limitsView = buildText("", 24f, PARAM_COLOR, Gravity.START);
+        limitsView = buildText("", sp(24f), PARAM_COLOR, Gravity.START);
         statusSection.addView(limitsView);
 
-        detailView = buildText("", 20f, DIM_COLOR, Gravity.START);
+        detailView = buildText("", sp(20f), DIM_COLOR, Gravity.START);
         statusSection.addView(detailView);
 
-        statusSection.addView(buildText("", 12f, DIM_COLOR, Gravity.START));
-        statusSection.addView(buildText("时间只能由家长手机上的「电视看护」修改", 20f, DIM_COLOR,
+        statusSection.addView(buildText("", sp(12f), DIM_COLOR, Gravity.START));
+        statusSection.addView(buildText("时间只能由家长手机上的「电视看护」修改", sp(20f), DIM_COLOR,
                 Gravity.START));
         return statusSection;
+    }
+
+    /**
+     * 按屏幕短边相对电视屏(540dp)等比缩放字号 —— 同一套版面在电视和手机上占的
+     * 比例一样, 手机上不会一个大字顶掉半个屏。夹在 [0.6, 1.4] 之间, 太小的屏
+     * 也别缩到看不清。
+     */
+    private float computeUiScale() {
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        float shortSideDp = Math.min(metrics.widthPixels, metrics.heightPixels) / metrics.density;
+        return Math.max(0.6f, Math.min(1.4f, shortSideDp / LAYOUT_SHORT_SIDE_DP));
+    }
+
+    /** 电视上定稿的字号 -> 本机字号 */
+    private float sp(float tvSizeSp) {
+        return tvSizeSp * uiScale;
     }
 
     private TextView buildText(String text, float sizeSp, int color, int gravity) {
@@ -478,7 +536,7 @@ public class MainActivity extends Activity {
         view.setTextSize(sizeSp);
         view.setTextColor(color);
         view.setGravity(gravity);
-        view.setPadding(0, 10, 0, 10);
+        view.setPadding(0, Math.round(10 * uiScale), 0, Math.round(10 * uiScale));
         // 只读: 不给焦点, 遥控器怎么按都动不了
         view.setFocusable(false);
         view.setClickable(false);
@@ -497,7 +555,7 @@ public class MainActivity extends Activity {
         // 家长在手机上换了字: 页面上跟着换
         if (!showingBlocked && gateSection != null
                 && gateSection.getVisibility() == View.VISIBLE
-                && !StudyWords.learnedToday(this)
+                && StudyWords.gatePending(this)
                 && !String.valueOf(gateWordView.getText()).equals(StudyWords.today(this))) {
             showGate();
         }

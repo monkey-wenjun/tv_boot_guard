@@ -23,6 +23,7 @@ final class StatusText {
         map.put("character", StudyWords.today(context));
         map.put("custom_word", StudyWords.customToday(context));
         map.put("learned_today", StudyWords.learnedToday(context) ? "1" : "0");
+        map.put("gate_pending", StudyWords.gatePending(context) ? "1" : "0");
         PowerManager powerManager = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
         boolean interactive = powerManager != null && powerManager.isInteractive();
         map.put("screen", interactive ? "亮屏" : "待机");

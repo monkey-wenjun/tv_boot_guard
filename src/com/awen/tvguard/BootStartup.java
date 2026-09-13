@@ -34,6 +34,8 @@ final class BootStartup {
         }
         Prefs.setBootSession(context, bootSession);
         Log.i(Config.TAG, "检测到新的一次开机, 显示看护页面并拉起哔哩哔哩");
+        // 每次开机都重新武装认字页: 冷启动的第一屏也要是"今天要认的字"
+        StudyWords.armGate(context);
         Intent intent = new Intent(context, MainActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         intent.putExtra(EXTRA_BOOT_LAUNCH, true);

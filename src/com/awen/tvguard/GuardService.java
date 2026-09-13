@@ -281,6 +281,8 @@ public class GuardService extends Service {
         if (resumedFromStandby) {
             resetTimer("计时复位");
             watchingSession = false;
+            // 每次从待机唤醒都算"重新进入系统": 认字页要再摆一遍(当天认过也要)
+            StudyWords.armGate(this);
             String block = PlayGate.blockReason(this);
             if (block != null) {
                 Log.i(Config.TAG, "电视从待机唤醒, 但现在不能看: " + oneLine(block));
@@ -289,7 +291,9 @@ public class GuardService extends Service {
             }
             // 唤醒时 ROM 会在网卡重连之前 1 秒就把哔哩哔哩拉起来, 那一次必定
             // 拿到"没网", 所以要等网络就绪后重启它, 而不是简单拉到前台。
-            Log.i(Config.TAG, "电视从待机唤醒, 重新计时并在网络就绪后拉起哔哩哔哩");
+            // 认字页还没过的话, BilibiliLauncher 会先把今天的字摆到前面, 认完才拉。
+            Log.i(Config.TAG, "电视从待机唤醒, 重新计时并准备拉起哔哩哔哩(今天要认的字: "
+                    + StudyWords.today(this) + ")");
             BilibiliLauncher.restartDelayed(this);
             return;
         }
@@ -300,8 +304,9 @@ public class GuardService extends Service {
             return;
         }
 
-        // 在认今天的字: 认字这段时间不算看电视, 也不触发关机
-        if (StudyWords.pendingToday(this)) {
+        // 认字页摆着的时候: 这段时间不算看电视, 也不触发关机。
+        // 每次进入系统都会重新武装(见上), 所以"当天认过"也要再按一次按钮才放行。
+        if (StudyWords.gatePending(this)) {
             if (countingSince != 0) {
                 resetTimer("在认字, 暂停计时");
             }

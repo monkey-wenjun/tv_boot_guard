@@ -14,7 +14,10 @@ import java.util.Set;
  * - 字表是幼儿园大班常见的识字范围(数字/身体/家人/自然/方位/动物/动作/日常物品…);
  * - 每天固定一个字, 用"当天日期"算下标, 所以同一天电视和手机看到的是同一个字,
  *   跨天自动换新字, 一轮走完之前不会重复;
- * - 孩子点了"我学会啦"之后, 当天就不再拦他(记录在 SharedPreferences)。
+ * - **每次进入系统都要先过认字页**(家长要的是"当天不管什么时候开机/唤醒, 第一屏
+ *   都是今天的字"), 不是"当天认过一次就免了"。所以认字页有两层状态:
+ *   {@link #learnedToday} 记"这个字今天认过没有", {@link #gatePending} 记"这一轮
+ *   过没过" —— 每次进入都 arm 一次, 孩子按了按钮才 clear。
  */
 final class StudyWords {
     /** 大班识字范围的常用字(重复的会在初始化时去掉) */
@@ -113,9 +116,24 @@ final class StudyWords {
         Prefs.setStudyLearnedDate(context, todayKey(context));
     }
 
-    /** 今天还得先认字(没认过) */
-    static boolean pendingToday(Context context) {
-        return !learnedToday(context);
+    /**
+     * 现在还要不要先过认字页。
+     *
+     * 当天这个字还没认过 -> 一定要过; 认过之后, 只要这一轮又"进入"过系统
+     * (开机/唤醒/手动打开) 也要再过一遍, 孩子按了按钮才放行。
+     */
+    static boolean gatePending(Context context) {
+        return !learnedToday(context) || Prefs.studyGatePending(context);
+    }
+
+    /** 重新武装认字页: 每次"进入系统"(冷启动、待机唤醒、手动打开看护)都调一次。 */
+    static void armGate(Context context) {
+        Prefs.setStudyGatePending(context, true);
+    }
+
+    /** 孩子按了"我学会啦，也会写了": 这一轮不再拦。 */
+    static void clearGate(Context context) {
+        Prefs.setStudyGatePending(context, false);
     }
 
     /**

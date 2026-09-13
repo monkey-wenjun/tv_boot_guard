@@ -39,6 +39,11 @@ final class Config {
     static final String KEY_STUDY_LEARNED_DATE = "study_learned_date";
     static final String KEY_STUDY_CUSTOM_DATE = "study_custom_date";
     static final String KEY_STUDY_CUSTOM_WORD = "study_custom_word";
+    /**
+     * 这一"轮"认字页还没过: 每次进入系统(开机/待机唤醒/手动打开)重新置 true,
+     * 孩子按了"我学会啦"才置 false。见 {@link StudyWords#gatePending}。
+     */
+    static final String KEY_STUDY_GATE_PENDING = "study_gate_pending";
     /** 服务端告诉我们的"今天"(yyyy-MM-dd) 以及收到的墙钟时刻 */
     static final String KEY_STUDY_SERVER_DATE = "study_server_date";
     static final String KEY_STUDY_SERVER_DATE_AT = "study_server_date_at";

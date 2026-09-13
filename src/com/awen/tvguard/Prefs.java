@@ -106,6 +106,15 @@ final class Prefs {
         prefs(context).edit().putString(Config.KEY_STUDY_LEARNED_DATE, date).apply();
     }
 
+    /** 这一轮认字页是不是还没过(每次开机/唤醒重新武装) */
+    static boolean studyGatePending(Context context) {
+        return prefs(context).getBoolean(Config.KEY_STUDY_GATE_PENDING, false);
+    }
+
+    static void setStudyGatePending(Context context, boolean pending) {
+        prefs(context).edit().putBoolean(Config.KEY_STUDY_GATE_PENDING, pending).apply();
+    }
+
     /** 家长在手机上指定的字 + 它属于哪一天(0/空 = 没指定, 用系统随机) */
     static String studyCustomDate(Context context) {
         return prefs(context).getString(Config.KEY_STUDY_CUSTOM_DATE, "");
