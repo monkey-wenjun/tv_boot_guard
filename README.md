@@ -167,6 +167,23 @@ HOME 是系统级按键, 应用只能吞掉自己界面里的按键 (认字页�
 只要 cron 在跑, "重启后按主页键能绕过"这个问题最多存活一个 cron 周期
 (2 分钟), 不需要 root。
 
+### 这个看门狗踩过的两个坑 (2026-09-13)
+
+1. **cron 的 PATH 里没有 adb, 脚本会静默空跑。** cron 给的 PATH 只有
+   `/usr/bin:/bin`, 而 46 上的 adb 在 `/home/wenjun/bin/adb` —— `tv_common.sh`
+   里的 `tv_serial()` 直接 `command not found` 拿到空串, 脚本 `exit 0`,
+   `run.log` 一直是空的、`SYSTEM_ALERT_WINDOW` 也没补回来, 表现就是
+   "开机后按主页键又能绕过认字页"。修法在 `tools/tv-common.sh` 开头把
+   `$HOME/bin`、`platform-tools` 等补进 PATH(脚本自己带, 不依赖 crontab 环境)。
+   自查: `ssh 46 'ls -l ~/tv-boot-check/run.log'` 应该能看到"补授权/拉页面"以外的
+   实际动作日志, 或者手动跑一次看 `appops get ... SYSTEM_ALERT_WINDOW` 是不是 allow。
+2. **`am start-foreground-service` 起不来 GuardService。** 它是
+   `android:exported="false"`, shell(uid 2000)去起会被拒:
+   `Error: Requires permission not exported from uid`。改成走 JobScheduler ——
+   看护一直登记着 `setPersisted` 的 2001 任务, `cmd jobscheduler run -f
+   com.awen.tvguard 2001` 就能把服务叫回来, 而且不碰屏幕(小孩正看着的时候
+   别抢画面)。
+
 ## 移除开机广告
 
 海信的开机广告**不是安卓应用放的**, 是固件里的原生播放器 (日志 tag `BootAd`,
@@ -231,11 +248,14 @@ BootAd: play MovieAnimation: /system/media/default_bootanimation.zip
 - **按钮倒计时不会被打断**: 服务会把认字页反复顶到前台(每次都走 `onNewIntent`),
   已经在显示同一个字时不再重置倒计时、`onPause`/`onResume` 之间接着走 ——
   否则手机上实测每 5 秒被顶一次, 倒计时永远停在 60 秒。
-- **服务把页面顶回来 ≠ 重新进入**: 看护服务为了把人从桌面抓回认字页, 会反复发
-  `startActivity`(`MainActivity.bringUp`), 这些 intent 带 `bring_up` 标记, 不再
-  重新武装认字页 —— 否则孩子刚按完"我学会啦", 0.8 秒后(抓回动作是延迟发的)认字页
-  又被顶回来、倒计时还从头开始(实测踩到)。只有冷启动、待机唤醒、家长从桌面点开
-  这三种"真进入"才重新武装。
+- **重新武装只认"真进入"**: 冷启动(`BootStartup`)和待机唤醒(`GuardService`)是
+  显式武装的; `MainActivity` 只在"从桌面点开"(MAIN + `CATEGORY_LAUNCHER`)时才
+  再武装一次。看护服务/看门狗为了把人抓回来发的 `am start`、ROM 自己的各种
+  `startActivity`、Activity 被系统重建(重建时拿到的是老 intent)都不算 ——
+  否则孩子刚按完"我学会啦"、哔哩哔哩刚起来, 下一秒认字页又回来了(实测 11:04:51
+  按完, 11:05 又变成"还没认字", 而且倒计时从头开始)。
+- **页面跟着状态走**: `MainActivity` 每 3 秒刷一次, 发现"认字页该摆着但没摆着"
+  就切过去(唤醒时服务比页面晚一步察觉, 靠这条兜)。
 - **手机上试流程也能跳哔哩哔哩**: 拉起的目标是 `com.xiaodianshi.tv.yst`(云视听小
   电视); 装到手机/平板时如果没这个包, 自动退回 `tv.danmaku.bili`(手机上那个哔哩
   哔哩, manifest 的 `<queries>` 里登记过), 两个都没装才打"没找到哔哩哔哩"并把

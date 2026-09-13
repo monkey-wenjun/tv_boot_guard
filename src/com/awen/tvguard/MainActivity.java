@@ -270,13 +270,23 @@ public class MainActivity extends Activity {
      *
      * 是的话就把认字页重新武装一遍 —— 家长要的是当天不管什么时候开机/唤醒, 第一屏
      * 都是今天的字, 不是"当天认过一次就免了"。
-     * 但看护服务为了把人抓回来会反复顶这个页面, 那种 intent 带 {@link #EXTRA_BRING_UP},
-     * 不算重新进入(否则刚按完按钮又会被顶回认字页)。
+     *
+     * 但只有"真的从桌面点开"(MAIN + LAUNCHER)才算:
+     *   - 看护服务/看门狗为了把人抓回来发的 {@code am start}(带 {@link #EXTRA_BRING_UP},
+     *     而且没有 LAUNCHER 分类)不算 —— 否则小孩刚按完按钮、哔哩哔哩刚起来, 0.8 秒后
+     *     认字页又被顶回来(实测 11:04:51 按完, 11:05 又变成"还没认字");
+     *   - ROM/桌面自己的各种 startActivity(回桌面、切换应用)也不算。
+     * 开机、待机唤醒这两条真·进入由 BootStartup / GuardService 显式武装, 不靠这里。
      */
     private void armGateIfEntered() {
-        if (getIntent().getBooleanExtra(EXTRA_BRING_UP, false)) {
+        Intent intent = getIntent();
+        if (intent == null || intent.getBooleanExtra(EXTRA_BRING_UP, false)) {
             return;
         }
+        if (!intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+            return;
+        }
+        Log.i(Config.TAG, "从桌面打开看护: 重新过一遍认字页");
         StudyWords.armGate(this);
     }
 
@@ -568,6 +578,12 @@ public class MainActivity extends Activity {
         // 冷却/额度状态会变, 变了就切页面(比如休息结束, 该认字了)
         boolean blockedNow = PlayGate.blockReason(this) != null;
         if (blockedNow != showingBlocked) {
+            handleStartFlow();
+        } else if (!blockedNow && StudyWords.gatePending(this)
+                && gateSection.getVisibility() != View.VISIBLE) {
+            // 别处把认字页重新武装了(典型是待机唤醒: 服务先察觉到, 页面比它早起来一步),
+            // 这里跟着切过去, 否则会停在"状态页"上不动
+            Log.i(Config.TAG, "认字页重新武装, 跟着切过去");
             handleStartFlow();
         }
         // 家长在手机上换了字: 页面上跟着换

@@ -47,7 +47,11 @@ foreground="$(adb -s "$serial" shell \
 
 if [ -z "$guard_pid" ]; then
     # 看护进程不在了: 先补后台服务(计时/关机兜底都靠它)
-    adb -s "$serial" shell 'am start-foreground-service -n com.awen.tvguard/.GuardService' >/dev/null 2>&1
+    # 注意: GuardService 是 exported=false, shell 的 am start-foreground-service 会被
+    # ROM 拒掉("Requires permission not exported from uid"), 所以走 JobScheduler ——
+    # 看护一直登记着 setPersisted 的 2001/2002 任务, 强制跑一下就能把服务叫回来,
+    # 而且不会像 am start 那样动屏幕(小孩正看着的时候别抢他的画面)。
+    adb -s "$serial" shell 'cmd jobscheduler run -f com.awen.tvguard 2001' >/dev/null 2>&1
     echo "$(date '+%F %T') 看护进程不在, 已补起 GuardService ($serial)" >&2
 fi
 
