@@ -184,6 +184,34 @@ HOME 是系统级按键, 应用只能吞掉自己界面里的按键 (认字页�
    com.awen.tvguard 2001` 就能把服务叫回来, 而且不碰屏幕(小孩正看着的时候
    别抢画面)。
 
+## 开机/唤醒自动抓包 (tv-capture, 挂在 46)
+
+"开机后哔哩哔哩很卡 / 停在加载失败页"这类问题只在唤醒那一刻出现, 等人肉连上去
+看的时候, 那一刻的日志早被 ROM 那几条每秒刷屏的日志(SPDIF 报错、MQTT 重连、
+看门狗心跳)挤掉了。所以 46 上常驻一个抓包脚本: 电视的 adb 一上线就开抓、下线
+收工, 每个"场次"一个目录, 只保留最近 10 场。
+
+```
+* * * * * /home/wenjun/tv-capture/tv-capture.sh keepalive >/dev/null 2>&1
+```
+
+场次目录里三样东西:
+
+- `snapshot.txt` —— 刚上线那一刻的状态: 唤醒启动项 / appops / 被 ROM 禁掉的
+  接收器 / uptime / 内存 / 前台应用 / 看护 8799 的状态;
+- `timeline.txt` —— 周期采样(uptime、亮灭屏、前台应用、可用内存、看护和哔哩哔哩
+  的 pid), 刚上线头 2 分钟每 5 秒一条, 之后每 30 秒一条;
+- `logcat.txt` —— main+system+events 三个缓冲区, 已经滤掉上面那几条刷屏的。
+
+```bash
+~/tv-capture/tv-capture.sh status   # 看抓到哪些场次、守护在不在
+~/tv-capture/tv-capture.sh once     # 手动抓一场(电视下线或 90 秒后退出)
+```
+
+全程只读(`get-state` / `dumpsys` / `logcat` / `settings get`), 不动电视任何状态;
+单场日志超过 16MB 自动分段。局限: 它只能在 **adb 连得上之后** 才开始抓, 唤醒最初
+那几秒(网卡还没恢复时)的 ROM 日志只能靠 logcat 缓冲区里残留的那点。
+
 ## 服务端兜底: 46 上的自动关机 (tv-auto-off)
 
 看护 app 自己被卸掉/进程被杀的时候, 电视上就没人管了。所以 46 上还有一份
