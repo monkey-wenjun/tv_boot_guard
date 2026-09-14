@@ -1,6 +1,7 @@
 package com.awen.tvguard;
 
 import android.content.Context;
+import android.util.Log;
 
 import java.util.Map;
 
@@ -52,7 +53,37 @@ final class ConfigApply {
         if (studyWait != null) {
             Prefs.setStudyWaitSeconds(context, clamp(studyWait, 0, 600));
         }
+        applyRotation(context, params);
         return sessionChanged;
+    }
+
+    /**
+     * 字库轮换的锚点(整库 + 起始日期 + 起始下标): 电视靠它自己算出"今天该是哪个
+     * 字", 关一夜再开也不用先摆一个错的字等同步(见 {@link StudyWords}).
+     *
+     * 配置拉取和状态上报的响应里都会带, 见到就更新 —— 状态上报每分钟一次, 所以
+     * 家长换了字库之后最多一分钟电视就能自己算对。
+     */
+    static void applyRotation(Context context, Map<String, String> params) {
+        if (params == null) {
+            return;
+        }
+        String start = params.get("word_start");
+        String words = params.get("words");
+        if (start == null || words == null || start.isEmpty() || words.isEmpty()) {
+            return;
+        }
+        Integer offset = parseInt(params.get("word_offset"));
+        int value = offset == null ? 0 : offset;
+        if (start.equals(Prefs.studyLibraryStart(context))
+                && value == Prefs.studyLibraryOffset(context)
+                && words.equals(Prefs.studyLibraryWords(context))) {
+            return;
+        }
+        Prefs.setStudyLibrary(context, start, value, words);
+        Log.i(Config.TAG, "字库锚点已更新: 从 " + start + " 起每天一个字(起点下标 "
+                + value + ", 共 " + words.length() + " 字), 今天要认 "
+                + StudyWords.today(context));
     }
 
     private static Integer parseInt(String value) {

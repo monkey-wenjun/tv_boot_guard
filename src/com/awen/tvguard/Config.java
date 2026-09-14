@@ -54,6 +54,16 @@ final class Config {
     static final String KEY_STUDY_SERVER_DATE_AT = "study_server_date_at";
     /** 服务端日期多久以内算新鲜, 超过就退回用本机日期(防云端断连后卡住) */
     static final long STUDY_SERVER_DATE_FRESH_MS = 24 * 60 * 60 * 1000L;
+    /**
+     * 服务端字库轮换的锚点(整库 + 起始日期 + 起始下标)。
+     *
+     * 有了它电视能自己算出"任意一天"该是哪个字, 不用等下一次云端同步 ——
+     * 电视关一夜再开时, 服务端日期还是昨天的, 只靠每日下发的话会先摆错一个字
+     * 再改回来(2026-09-14 早上实测: 先"午"后"一")。
+     */
+    static final String KEY_STUDY_LIB_START = "study_library_start";
+    static final String KEY_STUDY_LIB_OFFSET = "study_library_offset";
+    static final String KEY_STUDY_LIB_WORDS = "study_library_words";
     static final String KEY_STUDY_WAIT_SECONDS = "study_wait_seconds";
     static final String KEY_CLOUD_URL = "cloud_url";
     static final String KEY_CLOUD_TOKEN = "cloud_token";

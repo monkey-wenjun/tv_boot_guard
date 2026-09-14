@@ -91,7 +91,10 @@ final class CloudSync {
 
         // 顺手把状态报上去
         Map<String, String> state = StatusText.build(context);
-        request(context, base, token, "/api/state", "POST", state);
+        // 状态的回执里带着字库轮换的锚点(整库 + 起始日期 + 起始下标), 见到就存:
+        // 这条每分钟都走一次, 所以不用等配置版本变化那一次拉取
+        ConfigApply.applyRotation(context,
+                request(context, base, token, "/api/state", "POST", state));
     }
 
     private static Map<String, String> request(Context context, String base, String token,

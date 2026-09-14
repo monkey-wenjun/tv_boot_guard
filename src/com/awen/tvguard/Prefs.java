@@ -147,6 +147,27 @@ final class Prefs {
                 .apply();
     }
 
+    /** 服务端字库轮换的锚点: 整库(单字连成一串) + 起始日期 + 起始下标 */
+    static String studyLibraryWords(Context context) {
+        return prefs(context).getString(Config.KEY_STUDY_LIB_WORDS, "");
+    }
+
+    static String studyLibraryStart(Context context) {
+        return prefs(context).getString(Config.KEY_STUDY_LIB_START, "");
+    }
+
+    static int studyLibraryOffset(Context context) {
+        return prefs(context).getInt(Config.KEY_STUDY_LIB_OFFSET, 0);
+    }
+
+    static void setStudyLibrary(Context context, String start, int offset, String words) {
+        prefs(context).edit()
+                .putString(Config.KEY_STUDY_LIB_START, start == null ? "" : start.trim())
+                .putInt(Config.KEY_STUDY_LIB_OFFSET, offset)
+                .putString(Config.KEY_STUDY_LIB_WORDS, words == null ? "" : words)
+                .apply();
+    }
+
     /** "我学会啦"要等多少秒才能点 */
     static int studyWaitSeconds(Context context) {
         return prefs(context).getInt(Config.KEY_STUDY_WAIT_SECONDS,

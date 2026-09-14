@@ -12,8 +12,10 @@ import java.util.Set;
  * 每天认一个字: 认完了才给看电视。
  *
  * - 字表是幼儿园大班常见的识字范围(数字/身体/家人/自然/方位/动物/动作/日常物品…);
- * - 每天固定一个字, 用"当天日期"算下标, 所以同一天电视和手机看到的是同一个字,
- *   跨天自动换新字, 一轮走完之前不会重复;
+ * - 每天固定一个字。云端配了字库时按**服务端那套轮换**(服务端把整库和锚点一起
+ *   下发, 见 {@link #serverRotationWord})算, 服务端没配才退回本机这张表;
+ *   "今天"以服务端日期为准(电视关机一夜没同步时按两者里较晚的那天, 见
+ *   {@link #todayKey}), 跨天自动换新字, 一轮走完之前不会重复;
  * - **每次进入系统都要先过认字页**(家长要的是"当天不管什么时候开机/唤醒, 第一屏
  *   都是今天的字"), 不是"当天认过一次就免了"。所以认字页有两层状态:
  *   {@link #learnedToday} 记"这个字今天认过没有", {@link #gatePending} 记"这一轮
@@ -73,7 +75,13 @@ final class StudyWords {
         if (!custom.isEmpty()) {
             return custom;
         }
-        long day = localEpochDay();
+        // 云端字库轮换: 有了服务端的锚点就照服务端那套算, 电视关一夜再开也能
+        // 直接算出今天该是哪个字, 不会先摆一个别处的字、等同步回来再改
+        String fromServer = serverRotationWord(context);
+        if (fromServer != null) {
+            return fromServer;
+        }
+        long day = epochDayOf(todayKey(context));
         int index = (int) Math.floorMod(day * STEP, WORDS.length);
         return String.valueOf(WORDS[index]);
     }
@@ -140,24 +148,62 @@ final class StudyWords {
      * "今天"是哪一天: 优先用服务端同步来的日期(服务端时钟可信, 电视自己的
      * 时钟可能断电丢时间或时区不对), 云端断连超过一天就退回本机日期。
      * 认字/指定的字都以这个日期为键, 保证"换字"和"要重新认"永远一致。
+     *
+     * 但服务端日期只可能"落后"(电视关机一夜没同步, 收到的还是昨天的日期),
+     * 所以取两者里较晚的那天 —— 否则跨天后的第一次开机仍按昨天的日期取字,
+     * 等下一次同步回来才改成今天的字(2026-09-14 早上实测: 先"午"后"一")。
      */
     private static String todayKey(Context context) {
         String server = Prefs.studyServerDate(context);
-        if (!server.isEmpty()
+        String local = localTodayKey();
+        boolean serverFresh = !server.isEmpty()
                 && System.currentTimeMillis() - Prefs.studyServerDateAt(context)
-                        < Config.STUDY_SERVER_DATE_FRESH_MS) {
-            return server;
+                        < Config.STUDY_SERVER_DATE_FRESH_MS;
+        // yyyy-MM-dd 定长, 按字典序比就是按日期先后比
+        return serverFresh && server.compareTo(local) > 0 ? server : local;
+    }
+
+    /**
+     * 按服务端下发的字库轮换算某一天的字。
+     *
+     * 服务端 words.go 的 libraryIndex 是: 从 word_start 那天起每天前进一格,
+     * 再加一个 word_offset 起点。这里照搬同一套算法(日期用 {@link #todayKey}),
+     * 所以算出来的字和服务端下发的永远一致 —— 也就不会出现"先摆一个字、一会儿
+     * 又变成另一个字"。字库还没下发过(没配云端)时返回 null, 走本机的随机表。
+     */
+    private static String serverRotationWord(Context context) {
+        String words = Prefs.studyLibraryWords(context);
+        String start = Prefs.studyLibraryStart(context);
+        if (words.isEmpty() || start.isEmpty()) {
+            return null;
         }
-        return localTodayKey();
+        long startDay = epochDayOf(start);
+        if (startDay <= 0) {
+            return null;
+        }
+        long day = epochDayOf(todayKey(context));
+        if (day <= 0) {
+            return null;
+        }
+        long index = Math.floorMod(Prefs.studyLibraryOffset(context) + (day - startDay),
+                words.length());
+        return String.valueOf(words.charAt((int) index));
+    }
+
+    /** yyyy-MM-dd -> 天数序号, 解析失败返回 -1。 */
+    private static long epochDayOf(String date) {
+        if (date == null || date.length() != 10) {
+            return -1L;
+        }
+        try {
+            return java.time.LocalDate.parse(date).toEpochDay();
+        } catch (Exception e) {
+            return -1L;
+        }
     }
 
     /** 本机时区的当天日期串(yyyy-MM-dd)。 */
     private static String localTodayKey() {
         return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
-    }
-
-    /** 本机时区的天数序号(时区感知 —— 用 UTC 毫秒算的话, 早上 8 点前还算"昨天")。 */
-    private static long localEpochDay() {
-        return java.time.LocalDate.now().toEpochDay();
     }
 }

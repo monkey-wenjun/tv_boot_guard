@@ -287,7 +287,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, code int, message 
 func configLines(data Data) []string {
 	today := todayStr(time.Now())
 	word, _ := effectiveWord(&data, today)
-	return []string{
+	lines := []string{
 		"ok=1",
 		fmt.Sprintf("version=%d", data.Version),
 		"name=" + data.Config.Name,
@@ -298,6 +298,7 @@ func configLines(data Data) []string {
 		"study_date=" + today,
 		fmt.Sprintf("study_wait=%d", data.Config.StudyWait),
 	}
+	return append(lines, rotationLines(data)...)
 }
 
 func stateLines(data Data) []string {
@@ -309,7 +310,25 @@ func stateLines(data Data) []string {
 	for key, value := range data.State {
 		lines = append(lines, key+"="+value)
 	}
-	return lines
+	// 字库锚点跟着状态回执一起下发: 电视每分钟都会上报一次状态, 所以换字库/
+	// 调进度之后最多一分钟它就拿到了, 不用等 Version 变化那次拉取。
+	return append(lines, rotationLines(data)...)
+}
+
+// rotationLines 是"字库轮换"的全套参数: 整库 + 起始日期 + 起始下标。
+//
+// 电视靠它自己算出"任意一天"该是哪个字 —— 电视关了一夜没同步时, 也能直接
+// 摆对今天的字, 不会先摆一个别处算出来的字、等下一次同步回来再改
+// (2026-09-14 早上实测: 开机先显示"午", 一分钟后变成服务端的"一")。
+func rotationLines(data Data) []string {
+	if len(data.Words) == 0 || data.WordStart == "" {
+		return nil
+	}
+	return []string{
+		"word_start=" + data.WordStart,
+		fmt.Sprintf("word_offset=%d", data.WordOffset),
+		"words=" + strings.Join(data.Words, ""),
+	}
 }
 
 // readPatch 接受 JSON 或 k=v&k=v, 也接受直接写在 query 里
@@ -417,7 +436,8 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if wantsText(r) {
-			writeText(w, []string{"ok=1", fmt.Sprintf("state_updated=%d", data.StateUpdated)})
+			lines := []string{"ok=1", fmt.Sprintf("state_updated=%d", data.StateUpdated)}
+			writeText(w, append(lines, rotationLines(data)...))
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
