@@ -113,9 +113,9 @@ HOME 是系统级按键, 应用只能吞掉自己界面里的按键 (认字页�
    `Abort background activity starts` 立刻消失, 按主页键 12 秒内就被抓回哔哩哔哩;
    而在它被复位成 `ignore` 的状态下同一个动作只会打印一条 Abort 日志、什么也不发生。
    ROM 会在开机/重装后把它退回 `ignore`, 所以这条要跟第 1 条的开机白名单一起,
-   在每次开机后重新授予 —— 靠 192.168.1.46 上的巡检 cron 周期补
+   在每次开机后重新授予 —— 靠 46 上的巡检守护周期补
    (见下节「巡检看门狗」), 长期做法是 root 后用 Magisk `service.sh`
-   开机执行一次 `appops set ...`。
+  开机执行一次 `appops set ...`。
 
 4. **JobScheduler 周期任务的首次执行是从开机时刻起算的**, 实测开机 963 秒才醒,
    拿它当开机触发会迟到 16 分钟。所以改用「一次性 + `overrideDeadline(0)`」任务
@@ -132,40 +132,63 @@ HOME 是系统级按键, 应用只能吞掉自己界面里的按键 (认字页�
    计时的起点和心跳都写进 SharedPreferences, 服务重启后用心跳判断是"接着计"
    还是"被待机打断, 从头计"。
 
-6. **冷启动(完全断电后再开机)进不了看护页 —— 待机唤醒不受影响。**
+6. **冷启动(完全断电后再开机)的第一屏要靠 46 上的巡检守护补授权。**
    待机唤醒走的是 ROM 自己的「唤醒首屏」设置(`settings_startup_source_custom_pkg_key`),
-   实测会把看护页拉起来; 但冷启动时看护自己发起的 `startActivity` 会被 ROM
-   静默丢掉(日志里连 `Abort` 都不打), 电视停在 VIDAA 桌面。试过并排除了两条路:
-   - `SYSTEM_ALERT_WINDOW` 每次开机被 ROM 复位成 `ignore`, 于是后台拉界面必被
-     `Abort background activity starts from <uid>` 拒 (服务里为此加了"开机后 3 分钟
-     反复顶一次"的兜底, 每次仍然被拒, 只能在换成能过这道检查之后才有用);
-   - 把看护设成桌面: manifest 里加了 HOME 过滤器, `cmd package set-home-activity`
-     和 `cmd role add-role-holder android.app.role.HOME com.awen.tvguard` 都执行成功
-     (角色确实变成看护), 但重启后依然进 VIDAA 桌面 —— 这个 ROM 的桌面是钉死的。
-   结论: 要控制冷启动第一屏只能 root 之后做(开机脚本 `am start`), 见根目录说明。
+   实测会把看护页拉起来; 但冷启动时看护自己发起的 `startActivity` 会被系统
+   静默丢掉 —— 日志里只有一条
+   `Background activity start ... isBgStartWhitelisted: false`, 电视停在 VIDAA 桌面
+   (2026-09-15 08:00 又实测了一次)。根子是 `SYSTEM_ALERT_WINDOW` 被 ROM 复位成
+   `ignore`, 而它是"后台能拉起界面"的唯一豁免。看护在开机后 23~50 秒开始顶页面
+   (`BOOT_PAGE_WATCH_MS` = 180 秒窗口), 46 上的巡检守护每 10 秒补一次授权
+   (见下节), adb 一上线十几秒内就把 allow 补回来, 看护那次重试落在窗口里 ——
+   所以冷启动能不能自动进看护页, **取决于 46 上的巡检守护在不在跑**。
+   试过并排除了的另外两条路: 把看护设成桌面 (manifest 加 HOME 过滤器、
+   `cmd package set-home-activity`、`cmd role add-role-holder android.app.role.HOME
+   com.awen.tvguard` 都成功, 但重启后依然进 VIDAA 桌面 —— 这个 ROM 的桌面钉死)。
 
 ## 巡检看门狗 (无 root 的授权自愈)
 
-上面第 2/3 条的根子都是"ROM 开机时复位授权": 复位之后按主页键抓回失效,
-孩子就能绕过认字页。靠人记得每次开机补 `appops` 不现实, 所以
-`tools/tv-boot-check.sh` 由 cron 在 46 上周期执行 (建议 7x24 每 2 分钟,
-电视睡着时空跑):
+上面第 2/3/6 条的根子都是"ROM 开机时复位授权": 复位之后冷启动第一屏进不来、
+按主页键抓回失效, 孩子就能绕过认字页。靠人记得每次开机补 `appops` 不现实,
+所以 46 上常驻一个巡检守护 —— **cron 那一行只负责保活, 真正干活的是
+`daemon` 循环**(每 10 秒一轮):
 
 ```
-*/2 * * * * /home/wenjun/Documents/code/tv_boot_guard/tools/tv-boot-check.sh
+* * * * * /home/wenjun/tv-boot-check/tv-boot-check.sh keepalive >/dev/null 2>&1
 ```
 
-电视亮屏时它依次做三件事, 全部幂等:
+电视亮屏时它每轮做三件事, 全部幂等:
 
 1. **补授权**: `SYSTEM_ALERT_WINDOW=allow` + `GET_USAGE_STATS=allow`
-   (ROM 开机复位 → 下一轮 cron 就补回, 抓回功能自愈);
+   (ROM 开机复位 → 十几秒内补回, 冷启动的看护页和"抓回"都自愈);
 2. **写回唤醒启动项**: `settings put system settings_startup_source_custom_pkg_key
    com.awen.tvguard` (ROM 会按"遥控器最近用过的应用"改写它, 周期写回防漂移);
 3. **巡检前台**: 看护进程被杀就补起 GuardService; 停在系统桌面/别的应用
    就 `am start` 把看护页拉回前台。
 
-只要 cron 在跑, "重启后按主页键能绕过"这个问题最多存活一个 cron 周期
-(2 分钟), 不需要 root。
+日志只记"真的动了手"的行(同一条消息 5 分钟内不重复, 否则一轮一条会把日志刷爆),
+在 46 的 `~/tv-boot-check/run.log`; 排查用
+`ssh 46 '~/tv-boot-check/tv-boot-check.sh status'`(守护在不在 + 电视当前授权/
+启动项/前台)。
+
+### 为什么改成常驻守护 (2026-09-15)
+
+原来是 `*/2 * * * *` 直接跑一次。问题是冷启动: ROM 要几十秒才把 adbd 拉起来
+(实测开机 28 秒), 而看护在开机 23~50 秒就试着顶页面了 —— 那时 appop 还是
+`ignore`, 顶不动; 看护自己只盯 `BOOT_PAGE_WATCH_MS` = 180 秒。cron 的最小
+粒度是 1 分钟, "adb 上线 → 补授权"落在那 180 秒里纯看运气。改成 10 秒一轮的
+守护后, 授权在 adb 上线后十几秒内必被补回, 看护的重试必然成功。
+顺带把"按主页键跑掉"的抓回延迟从最多 2 分钟压到十几秒。
+
+### 暂停它的代价 (2026-09-15 早上踩到)
+
+2026-09-14 21:17 为了在电视上连着调试, 把 46 上这两条 cron 一起注释掉了
+(`# [PAUSED 20260914-211745] ...`, 备份在 46 的
+`~/crontab-backups/crontab.20260914-211745.bak`)。第二天早上开机, 电视就停在
+VIDAA 桌面: 授权一直是 `ignore`, 看护在 180 秒窗口里 30 多次"把看护页顶到
+前台"全被系统拦掉 (`isBgStartWhitelisted: false`), 直到人按待机再唤醒、走
+ROM 的唤醒首屏才把看护页拉起来。**暂停这两条 = 冷启动必坏**, 调试完记得去掉
+`# [PAUSED ...]` 前缀恢复, 或者 `crontab ~/crontab-backups/<备份>` 整份还原。
 
 ### 这个看门狗踩过的两个坑 (2026-09-13)
 
