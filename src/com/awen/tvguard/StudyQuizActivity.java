@@ -43,6 +43,8 @@ public class StudyQuizActivity extends Activity {
 
     private static final String[] PROMPT_LISTEN = {"听一听，哪个是它？", "再听一遍，哪个是它？"};
     private static final String PROMPT_PINYIN = "这个字怎么念？";
+    private static final String SAY_PICK = "，选一选哪个是";
+    private static final String SAY_PICK_AGAIN = "，再选一选哪个是";
     private static final String SAY_RIGHT = "答对啦，真棒！";
     private static final String SAY_WRONG = "再想想，别急。";
     private static final String SAY_PASS = "太厉害了，今天的电视解锁啦！";
@@ -121,7 +123,7 @@ public class StudyQuizActivity extends Activity {
         if (index == 1 && data != null && !data.pinyin.isEmpty()) {
             // ② 看字选拼音：干扰项是同一个音节的其它声调
             promptView.setText("「" + word + "」　" + PROMPT_PINYIN);
-            speak(PROMPT_PINYIN);
+            speak(who() + "，" + PROMPT_PINYIN);
             correct = data.pinyin;
             options = new ArrayList<>(toneVariants(correct));
             while (options.size() < 4) {
@@ -130,7 +132,8 @@ public class StudyQuizActivity extends Activity {
         } else {
             // ① ③ 听音选字：童声念这个字，在 4 个字里挑
             promptView.setText(PROMPT_LISTEN[index == 0 ? 0 : 1]);
-            speak(word);
+            // 题面念出来（含孩子的名字）：听"千"→ 在 4 个字里挑出"千"
+            speak(who() + (index == 0 ? SAY_PICK : SAY_PICK_AGAIN) + word + "字");
             correct = word;
             options = new ArrayList<>();
             options.add(word);
@@ -154,7 +157,8 @@ public class StudyQuizActivity extends Activity {
     private Button optionButton(final String label, final boolean correct) {
         final Button button = new Button(this);
         button.setText(label);
-        button.setTextSize(label.length() > 2 ? 40 : 110);
+        button.setTextSize(label.length() > 2 ? 34 : 68);
+        button.setMinWidth(300);
         button.setAllCaps(false);
         button.setTextColor(0xFFE6EDF3);
         button.setBackground(gradient(0xFF2B3038, 0xFF454C56));
@@ -162,9 +166,26 @@ public class StudyQuizActivity extends Activity {
         button.setPadding(40, 20, 40, 20);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.leftMargin = 24;
-        params.rightMargin = 24;
+        params.leftMargin = 44;
+        params.rightMargin = 44;
         button.setLayoutParams(params);
+        // 遥控器焦点反馈：选中时整块变亮蓝 + 前面加 ▶（自定义背景会把 focus 效果盖掉，
+        // 所以自己画；不这么做孩子根本看不出选到哪了）
+        button.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override
+            public void onFocusChange(View view, boolean focused) {
+                if (button.getTag() != null) {
+                    return;   // 已经判过对错（绿/红）的按钮不再改外观
+                }
+                if (focused) {
+                    button.setBackground(gradient(0xFF1F6FEB, 0xFF58A6FF));
+                    button.setText("▶ " + label);
+                } else {
+                    button.setBackground(gradient(0xFF2B3038, 0xFF454C56));
+                    button.setText(label);
+                }
+            }
+        });
         button.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
@@ -174,6 +195,7 @@ public class StudyQuizActivity extends Activity {
                 if (correct) {
                     answered = true;
                     stars++;
+                    button.setTag("marked");
                     button.setBackground(gradient(0xFF1F883D, 0xFF3FD06A));
                     feedbackView.setTextColor(0xFF3FD06A);
                     feedbackView.setText("答对啦 ★");
@@ -186,6 +208,7 @@ public class StudyQuizActivity extends Activity {
                     }, 1800);
                 } else {
                     // 答错不判死：标红、给提示，可以继续选（这颗星就拿不到了）
+                    button.setTag("marked");
                     button.setBackground(gradient(0xFF8B2C2C, 0xFFF85149));
                     feedbackView.setTextColor(0xFFF85149);
                     feedbackView.setText("再想想～");
@@ -234,6 +257,12 @@ public class StudyQuizActivity extends Activity {
     }
 
     // ── 小工具 ────────────────────────────────────────────────────────
+
+    /** 称呼：孩子名字 + 小朋友（没配就只叫"小朋友"） */
+    private static String who() {
+        String name = Config.WATCHER_NAME == null ? "" : Config.WATCHER_NAME.trim();
+        return name.isEmpty() ? "小朋友" : name + "小朋友";
+    }
 
     private String starText() {
         StringBuilder builder = new StringBuilder();

@@ -381,7 +381,7 @@ public class MainActivity extends Activity {
         gateHintView.setVisibility(View.VISIBLE);
         gateWordView.setText(word);
         // 两个字的话字号小一点, 免得顶出屏幕
-        gateWordView.setTextSize(sp(word.length() > 1 ? 96f : 130f));
+        gateWordView.setTextSize(sp(word.length() > 1 ? 66f : 88f));
         if (!alreadyShowing) {
             showHanziData(word);
         }
@@ -563,8 +563,7 @@ public class MainActivity extends Activity {
                 // 读音以服务端合成的豆包语音为主（童声），系统 TTS 只是兜底 ——
                 // 所以电视没有中文语音包也照样能按，不再把按钮禁掉
                 speakButton.setEnabled(true);
-                speakButton.setText(ttsReady && ttsChinese
-                        ? "🔊 听读音" : "🔊 听读音（服务端）");
+                speakButton.setText("🔊 听读音");
             }
         });
     }
@@ -633,7 +632,7 @@ public class MainActivity extends Activity {
         } else {
             learnedButton.setEnabled(true);
             learnedButton.setFocusable(true);
-            learnedButton.setText("我学会啦，也会写了");
+            learnedButton.setText("我学会啦，去闯关");
         // 可以点了: 绿色渐变 + 白字
         learnedButton.setBackground(gradient(0xFF1F883D, 0xFF3FD06A));
         learnedButton.setTextColor(0xFFFFFFFF);
@@ -768,7 +767,7 @@ public class MainActivity extends Activity {
         row.setLayoutParams(rowParams);
 
         gateStrokeView = new StrokeOrderView(this);
-        int panel = Math.round(195 * uiScale);
+        int panel = Math.round(170 * uiScale);
         gateStrokeView.setLayoutParams(new LinearLayout.LayoutParams(panel, panel));
         // 每开始写一笔就念一下笔名（横/撇/竖…）—— 音频走服务端 TTS，
         // 按"名字"缓存，二十来个笔名只合成一次，以后都是本地文件复用
@@ -792,10 +791,13 @@ public class MainActivity extends Activity {
         column.setPadding(Math.round(40 * uiScale), 0, 0, 0);
         row.addView(column);
 
-        gateWordView = buildText("", sp(96f), MAIN_COLOR, Gravity.CENTER);
+        gateWordView = buildText("", sp(84f), MAIN_COLOR, Gravity.CENTER);
+        // 让字按字体自然比例渲染：去掉额外行距、限定单行，别被布局压扁
+        gateWordView.setIncludeFontPadding(false);
+        gateWordView.setSingleLine(true);
         column.addView(gateWordView);
 
-        gatePinyinView = buildText("", sp(28f), TITLE_COLOR, Gravity.CENTER);
+        gatePinyinView = buildText("", sp(24f), TITLE_COLOR, Gravity.CENTER);
         gatePinyinView.setPadding(0, Math.round(8 * uiScale), 0, Math.round(8 * uiScale));
         column.addView(gatePinyinView);
 
@@ -836,7 +838,7 @@ public class MainActivity extends Activity {
         gateSection.addView(gateHintView);
 
         learnedButton = new Button(this);
-        learnedButton.setText("我学会啦，也会写了");
+        learnedButton.setText("我学会啦，去闯关");
         learnedButton.setTextSize(sp(28f));
         learnedButton.setTextColor(0xFF0D1117);
         learnedButton.setBackgroundColor(BUTTON_COLOR);
