@@ -1,0 +1,291 @@
+package main
+
+// 认字页的两件「要花钱、要凭据」的事, 都放服务端做:
+//
+//   1. 大模型造句: 用今天的字给小孩造一句短句（OpenAI 兼容接口, 比如 DeepSeek / 豆包）
+//   2. 豆包语音合成: 把「字」和「句子」读出来（v3 单向流式 HTTP 接口, 不用 WebSocket）
+//
+// 为什么不在电视上做: 凭据不上设备; 结果按字缓存 —— 同一个字/同一句话只花钱一次,
+// 之后电视拿到的是本地文件, 断网也能放。
+//
+// 环境变量（都不设也能跑, 只是这两个接口回 503, 电视那边会退化成"只显示文字"）:
+//   TVGUARD_LLM_URL      OpenAI 兼容的 base, 例如 https://api.deepseek.com/v1
+//   TVGUARD_LLM_KEY      对应 key
+//   TVGUARD_LLM_MODEL    默认 deepseek-chat
+//   TVGUARD_TTS_APPID        豆包语音的 App ID
+//   TVGUARD_TTS_ACCESS_KEY   豆包语音的 Access Key
+//   TVGUARD_TTS_RESOURCE     默认 volc.service_type.10029
+//   TVGUARD_TTS_SPEAKER      默认 zh_female_vv_uranus_bigtts（微微 2.0）
+//
+// 缓存目录: TVGUARD_DATA 所在目录下 voice/<hash>.mp3 与 sentences.json。
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/sha1"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+const ttsEndpoint = "https://openspeech.bytedance.com/api/v3/tts/unidirectional"
+
+type voiceStore struct {
+	dir      string // 缓存目录
+	llmURL   string
+	llmKey   string
+	llmModel string
+	ttsAppID string
+	ttsKey   string
+	ttsRes   string
+	ttsVoice string
+	client   *http.Client
+
+	mu        sync.Mutex
+	sentences map[string]string
+}
+
+func newVoiceStore(dataFile string) *voiceStore {
+	dir := filepath.Join(filepath.Dir(dataFile), "voice")
+	store := &voiceStore{
+		dir:       dir,
+		llmURL:    strings.TrimRight(os.Getenv("TVGUARD_LLM_URL"), "/"),
+		llmKey:    os.Getenv("TVGUARD_LLM_KEY"),
+		llmModel:  envOr("TVGUARD_LLM_MODEL", "deepseek-chat"),
+		ttsAppID:  os.Getenv("TVGUARD_TTS_APPID"),
+		ttsKey:    os.Getenv("TVGUARD_TTS_ACCESS_KEY"),
+		ttsRes:    envOr("TVGUARD_TTS_RESOURCE", "volc.service_type.10029"),
+		ttsVoice:  envOr("TVGUARD_TTS_SPEAKER", "zh_female_vv_uranus_bigtts"),
+		client:    &http.Client{Timeout: 40 * time.Second},
+		sentences: map[string]string{},
+	}
+	_ = os.MkdirAll(dir, 0o755)
+	// 句子缓存是个小 JSON（字 → 句子），直接整份load/save
+	if raw, err := os.ReadFile(filepath.Join(dir, "sentences.json")); err == nil {
+		_ = json.Unmarshal(raw, &store.sentences)
+	}
+	return store
+}
+
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+// ── 造句 ─────────────────────────────────────────────────────────────
+
+func (v *voiceStore) sentence(word string) (string, error) {
+	v.mu.Lock()
+	if s, ok := v.sentences[word]; ok {
+		v.mu.Unlock()
+		return s, nil
+	}
+	v.mu.Unlock()
+	if v.llmURL == "" || v.llmKey == "" {
+		return "", errors.New("服务端没配大模型（TVGUARD_LLM_URL / TVGUARD_LLM_KEY）")
+	}
+
+	payload := map[string]any{
+		"model":       v.llmModel,
+		"temperature": 0.9,
+		"messages": []map[string]string{
+			{"role": "system", "content": "你是给 5~7 岁小朋友写识字卡片的老师。"},
+			{"role": "user", "content": fmt.Sprintf(
+				"用「%s」造一个句子，要求：1) 不超过 14 个字；2) 全是幼儿园大班能懂的字词；"+
+					"3) 内容贴近小朋友生活（吃饭、上学、玩耍、天气、家里人）；4) 只输出句子本身，"+
+					"不要引号、不要拼音、不要解释。", word)},
+		},
+	}
+	body, _ := json.Marshal(payload)
+	req, err := http.NewRequest(http.MethodPost, v.llmURL+"/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+v.llmKey)
+	resp, err := v.client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("大模型返回 %d: %s", resp.StatusCode, truncate(string(raw), 200))
+	}
+	var parsed struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Choices) == 0 {
+		return "", fmt.Errorf("大模型返回看不懂: %s", truncate(string(raw), 200))
+	}
+	text := strings.TrimSpace(parsed.Choices[0].Message.Content)
+	text = strings.Trim(text, "\"'“”‘’。 \n\t")
+	if text == "" {
+		return "", errors.New("大模型给了空句子")
+	}
+	if !strings.Contains(text, word) {
+		text = word + "，" + text // 兜底: 句子必须包含这个字
+	}
+
+	v.mu.Lock()
+	v.sentences[word] = text
+	raw, _ = json.MarshalIndent(v.sentences, "", "  ")
+	_ = os.WriteFile(filepath.Join(v.dir, "sentences.json"), raw, 0o644)
+	v.mu.Unlock()
+	return text, nil
+}
+
+// ── 语音合成 ─────────────────────────────────────────────────────────
+
+func (v *voiceStore) audio(text string) ([]byte, error) {
+	if text == "" {
+		return nil, errors.New("text 为空")
+	}
+	sum := sha1.Sum([]byte(v.ttsVoice + "|" + text))
+	file := filepath.Join(v.dir, hex.EncodeToString(sum[:])+".mp3")
+	if raw, err := os.ReadFile(file); err == nil && len(raw) > 0 {
+		return raw, nil // 缓存命中：不再花钱
+	}
+	if v.ttsAppID == "" || v.ttsKey == "" {
+		return nil, errors.New("服务端没配豆包语音（TVGUARD_TTS_APPID / TVGUARD_TTS_ACCESS_KEY）")
+	}
+
+	payload := map[string]any{
+		"user": map[string]string{"uid": "tvguard"},
+		"req_params": map[string]any{
+			"text":    text,
+			"speaker": v.ttsVoice,
+			"audio_params": map[string]any{
+				"format":      "mp3",
+				"sample_rate": 24000,
+			},
+		},
+	}
+	body, _ := json.Marshal(payload)
+	req, err := http.NewRequest(http.MethodPost, ttsEndpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Api-App-Key", v.ttsAppID)
+	req.Header.Set("X-Api-Access-Key", v.ttsKey)
+	req.Header.Set("X-Api-Resource-Id", v.ttsRes)
+	req.Header.Set("X-Api-Connect-Id", fmt.Sprintf("tvguard-%d", time.Now().UnixNano()))
+	resp, err := v.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	// 单向流式: 一行一个 JSON, 音频分片是 base64 放在 data 里
+	scanner := bufio.NewScanner(resp.Body)
+	scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
+	var audio bytes.Buffer
+	var lastErr string
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || line == "data: [DONE]" || line == "[DONE]" {
+			continue
+		}
+		line = strings.TrimPrefix(line, "data: ")
+		var chunk struct {
+			Data   string `json:"data"`
+			Code   int    `json:"code"`
+			Msg    string `json:"message"`
+			Header struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"header"`
+		}
+		if err := json.Unmarshal([]byte(line), &chunk); err != nil {
+			continue
+		}
+		if chunk.Header.Code != 0 {
+			lastErr = fmt.Sprintf("豆包 %d: %s", chunk.Header.Code, chunk.Header.Message)
+		}
+		if chunk.Code != 0 {
+			lastErr = fmt.Sprintf("豆包 %d: %s", chunk.Code, chunk.Msg)
+		}
+		if chunk.Data != "" {
+			if raw, err := base64.StdEncoding.DecodeString(chunk.Data); err == nil {
+				audio.Write(raw)
+			}
+		}
+	}
+	if audio.Len() == 0 {
+		if lastErr == "" {
+			lastErr = fmt.Sprintf("豆包没返回音频（HTTP %d）", resp.StatusCode)
+		}
+		return nil, errors.New(lastErr)
+	}
+	raw := audio.Bytes()
+	tmp := file + fmt.Sprintf(".%d.tmp", time.Now().UnixNano())
+	if err := os.WriteFile(tmp, raw, 0o644); err == nil {
+		_ = os.Rename(tmp, file) // 原子落盘, 半截文件不会当缓存用
+	}
+	return raw, nil
+}
+
+// ── HTTP 接口 ────────────────────────────────────────────────────────
+
+func (s *Server) handleSentence(w http.ResponseWriter, r *http.Request) {
+	if !s.authorize(r, r.URL.Query().Get("token")) {
+		s.fail(w, r, http.StatusForbidden, "token")
+		return
+	}
+	word := strings.TrimSpace(r.URL.Query().Get("w"))
+	if word == "" {
+		word = strings.TrimSpace(r.FormValue("w"))   // 电视那边走 POST 表单
+	}
+	if word == "" {
+		s.fail(w, r, http.StatusBadRequest, "缺少 w（要造句的字）")
+		return
+	}
+	text, err := s.voice.sentence(word)
+	if err != nil {
+		s.fail(w, r, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "word": word, "sentence": text})
+}
+
+func (s *Server) handleVoice(w http.ResponseWriter, r *http.Request) {
+	if !s.authorize(r, r.URL.Query().Get("token")) {
+		s.fail(w, r, http.StatusForbidden, "token")
+		return
+	}
+	text := strings.TrimSpace(r.URL.Query().Get("text"))
+	if text == "" {
+		text = strings.TrimSpace(r.URL.Query().Get("w"))
+	}
+	raw, err := s.voice.audio(text)
+	if err != nil {
+		s.fail(w, r, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "audio/mpeg")
+	w.Header().Set("Cache-Control", "public, max-age=604800")
+	_, _ = w.Write(raw)
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}

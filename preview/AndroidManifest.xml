@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.awen.tvguard.preview">
+
+    <!--
+      只在手机/平板上「看效果」用：把认字页那段 UI（大字 + 拼音声调 + 笔画名 + 笔顺动画）
+      摆出来，不带走看护逻辑 —— 不拉哔哩哔哩、不计时、不关机。
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:label="@string/preview_app_name"
+        android:allowBackup="false"
+        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        <activity
+            android:name="com.awen.tvguard.PreviewActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

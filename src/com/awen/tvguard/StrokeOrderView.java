@@ -64,7 +64,7 @@ public class StrokeOrderView extends View {
     public StrokeOrderView(Context context, AttributeSet attrs) {
         super(context, attrs);
         panelPaint.setColor(0xFF151B23);
-        donePaint.setColor(0xFF3C4756);            // 已经写过的笔画：暗
+        donePaint.setColor(0xFF5C6B7F);            // 已经写过的笔画：暗一点但不至于看不见
         currentPaint.setColor(0xFF7FD1FF);         // 正在写的这一笔：亮
         brushPaint.setStyle(Paint.Style.STROKE);
         brushPaint.setStrokeWidth(BRUSH);
@@ -202,7 +202,8 @@ public class StrokeOrderView extends View {
         canvas.restore();
         // 笔尖：再点一下，让小孩看得出写到哪了
         float[] tip = medianPoint(medians[i], progress);
-        canvas.drawCircle(tip[0], tip[1], BRUSH * 0.42f, currentPaint);
+        // 笔尖就是个圆头，别画太大（比笔画本身粗就成"蓝球"了）
+        canvas.drawCircle(tip[0], tip[1], BRUSH * 0.26f, currentPaint);
     }
 
     /** 中线走到 progress（0~1，按累计长度）处的点 */

@@ -97,6 +97,24 @@ final class CloudSync {
                 request(context, base, token, "/api/state", "POST", state));
     }
 
+    /**
+     * 取一条云端数据（认字页的造句用）。没配服务器地址/令牌时返回 null。
+     * 走 POST 表单：request() 会往 URL 尾巴上挂 ?format=text，GET 带参数会挂坏。
+     */
+    static Map<String, String> fetch(Context context, String path, Map<String, String> params) {
+        String base = Prefs.cloudUrl(context);
+        String token = Prefs.cloudToken(context);
+        if (base == null || base.isEmpty() || token == null || token.isEmpty()) {
+            return null;
+        }
+        try {
+            return request(context, base, token, path, "POST", params);
+        } catch (Exception e) {
+            Log.w(Config.TAG, "取 " + path + " 失败: " + e);
+            return null;
+        }
+    }
+
     private static Map<String, String> request(Context context, String base, String token,
             String path, String method, Map<String, String> body) throws Exception {
         String url = base;

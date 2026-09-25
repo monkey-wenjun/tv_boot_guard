@@ -20,6 +20,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.Locale;
 
@@ -86,6 +87,8 @@ public class MainActivity extends Activity {
     private TextView gatePinyinView;
     /** 笔画名序列（共 6 画：撇点 撇 横 横撇 竖钩 横） */
     private TextView gateStrokeNamesView;
+    /** 用这个字造的句子（大模型生成，服务端缓存） */
+    private TextView gateSentenceView;
     /** 笔顺动画 */
     private StrokeOrderView gateStrokeView;
     private Button speakButton;
@@ -404,9 +407,50 @@ public class MainActivity extends Activity {
             names.append(data.strokeNames[i]);
         }
         gateStrokeNamesView.setText(names.toString());
+        loadSentence(word);
         Log.i(Config.TAG, "认字数据: " + word + " " + data.pinyin + " "
                 + HanziData.toneName(data.tone) + " / " + data.strokeCount() + " 画");
         initTts();
+    }
+
+    /**
+     * 让服务端用这个字造一句（大模型生成的，服务端按字缓存），回来时把句子里的
+     * 那个字高亮。服务端没配大模型就保持空白，不挡认字流程。
+     */
+    private void loadSentence(final String word) {
+        if (gateSentenceView == null) {
+            return;
+        }
+        gateSentenceView.setText("");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final java.util.HashMap<String, String> params = new java.util.HashMap<>();
+                params.put("w", word);
+                java.util.Map<String, String> result =
+                        CloudSync.fetch(MainActivity.this, "/api/sentence", params);
+                final String sentence = result == null ? null : result.get("sentence");
+                if (sentence == null || sentence.isEmpty()) {
+                    Log.i(Config.TAG, "没拿到造句（服务端没配大模型？）");
+                    return;
+                }
+                Log.i(Config.TAG, "造句: " + word + " → " + sentence);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        android.text.SpannableString spannable =
+                                new android.text.SpannableString("例句　" + sentence);
+                        int at = sentence.indexOf(word);
+                        if (at >= 0) {
+                            spannable.setSpan(new android.text.style.ForegroundColorSpan(0xFFFF7B72),
+                                    at + 3, at + 3 + word.length(),
+                                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        }
+                        gateSentenceView.setText(spannable);
+                    }
+                });
+            }
+        }, "hanzi-sentence").start();
     }
 
     /**
@@ -442,15 +486,40 @@ public class MainActivity extends Activity {
     }
 
     private void speakWord() {
-        if (tts == null || !ttsReady || !ttsChinese) {
-            return;
-        }
-        String word = String.valueOf(gateWordView.getText());
+        final String word = String.valueOf(gateWordView.getText());
         if (word.isEmpty()) {
             return;
         }
-        Log.i(Config.TAG, "读一遍: " + word);
-        tts.speak(word, TextToSpeech.QUEUE_FLUSH, null, "word");
+        String sentence = String.valueOf(gateSentenceView == null ? "" : gateSentenceView.getText());
+        if (!sentence.startsWith("例句")) {
+            sentence = "";
+        } else {
+            sentence = sentence.substring("例句　".length());
+        }
+        final String spoken = sentence;
+        // 优先服务端合成的豆包语音（先读字、再读例句）；拿不到再退回系统 TTS
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                if (HanziVoice.play(MainActivity.this, word, spoken)) {
+                    Log.i(Config.TAG, "读音走服务端: " + word
+                            + (spoken.isEmpty() ? "" : " / " + spoken));
+                    return;
+                }
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (tts != null && ttsReady && ttsChinese) {
+                            Log.i(Config.TAG, "服务端没读音，退回系统 TTS: " + word);
+                            tts.speak(word, TextToSpeech.QUEUE_FLUSH, null, "word");
+                        } else {
+                            Toast.makeText(MainActivity.this, "这台电视没有语音包，服务端也还没配读音",
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    }
+                });
+            }
+        }, "hanzi-voice").start();
     }
 
     /** 认字页起来后按钮锁 N 秒: 让孩子先认真看/写一会, 时间到才能点确认 */
@@ -596,7 +665,7 @@ public class MainActivity extends Activity {
         row.setLayoutParams(rowParams);
 
         gateStrokeView = new StrokeOrderView(this);
-        int panel = Math.round(330 * uiScale);
+        int panel = Math.round(235 * uiScale);
         gateStrokeView.setLayoutParams(new LinearLayout.LayoutParams(panel, panel));
         row.addView(gateStrokeView);
 
@@ -606,19 +675,23 @@ public class MainActivity extends Activity {
         column.setPadding(Math.round(40 * uiScale), 0, 0, 0);
         row.addView(column);
 
-        gateWordView = buildText("", sp(150f), MAIN_COLOR, Gravity.CENTER);
+        gateWordView = buildText("", sp(110f), MAIN_COLOR, Gravity.CENTER);
         column.addView(gateWordView);
 
-        gatePinyinView = buildText("", sp(44f), TITLE_COLOR, Gravity.CENTER);
+        gatePinyinView = buildText("", sp(32f), TITLE_COLOR, Gravity.CENTER);
         gatePinyinView.setPadding(0, Math.round(8 * uiScale), 0, Math.round(8 * uiScale));
         column.addView(gatePinyinView);
 
-        gateStrokeNamesView = buildText("", sp(26f), PARAM_COLOR, Gravity.CENTER);
+        gateStrokeNamesView = buildText("", sp(20f), PARAM_COLOR, Gravity.CENTER);
         column.addView(gateStrokeNamesView);
+
+        gateSentenceView = buildText("", sp(24f), 0xFFFFD166, Gravity.CENTER);
+        gateSentenceView.setPadding(0, Math.round(10 * uiScale), 0, 0);
+        column.addView(gateSentenceView);
 
         speakButton = new Button(this);
         speakButton.setText("🔊 听读音");
-        speakButton.setTextSize(sp(22f));
+        speakButton.setTextSize(sp(18f));
         speakButton.setTextColor(0xFFE6EDF3);
         speakButton.setBackground(gradient(0xFF2B3038, 0xFF454C56));
         speakButton.setAllCaps(false);
@@ -632,14 +705,14 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams speakParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        speakParams.topMargin = Math.round(16 * uiScale);
+        speakParams.topMargin = Math.round(8 * uiScale);
         speakButton.setLayoutParams(speakParams);
         column.addView(speakButton);
 
         gateSection.addView(row);
 
-        gateHintView = buildText("先认一认, 再写一写", sp(24f), PARAM_COLOR, Gravity.CENTER);
-        gateHintView.setPadding(0, Math.round(20 * uiScale), 0, 0);
+        gateHintView = buildText("先认一认, 再写一写", sp(20f), PARAM_COLOR, Gravity.CENTER);
+        gateHintView.setPadding(0, Math.round(10 * uiScale), 0, 0);
         gateSection.addView(gateHintView);
 
         learnedButton = new Button(this);
@@ -659,12 +732,12 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        buttonParams.topMargin = Math.round(32 * uiScale);
+        buttonParams.topMargin = Math.round(14 * uiScale);
         learnedButton.setLayoutParams(buttonParams);
         gateSection.addView(learnedButton);
 
         gateFooter = buildText("", sp(22f), DIM_COLOR, Gravity.CENTER);
-        gateFooter.setPadding(0, Math.round(40 * uiScale), 0, 0);
+        gateFooter.setPadding(0, Math.round(12 * uiScale), 0, 0);
         gateSection.addView(gateFooter);
         return gateSection;
     }

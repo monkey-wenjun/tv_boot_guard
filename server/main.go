@@ -48,12 +48,12 @@ import (
 
 // Config 是家长能改的那几项
 type Config struct {
-	Session  int    `json:"session"`
-	Daily    int    `json:"daily"`
-	Cooldown int    `json:"cooldown"`
-	Word     string `json:"word"`
-	Name     string `json:"name"`
-	StudyWait int   `json:"study_wait"`
+	Session   int    `json:"session"`
+	Daily     int    `json:"daily"`
+	Cooldown  int    `json:"cooldown"`
+	Word      string `json:"word"`
+	Name      string `json:"name"`
+	StudyWait int    `json:"study_wait"`
 }
 
 // State 是电视上报的运行状态(自由字段, 手机端拿来显示)
@@ -80,11 +80,11 @@ func defaultData() Data {
 	return Data{
 		Version: 0,
 		Config: Config{
-			Session:  15,
-			Daily:    30,
-			Cooldown: 30,
-			Word:     "",
-			Name:     "小宇",
+			Session:   15,
+			Daily:     30,
+			Cooldown:  30,
+			Word:      "",
+			Name:      "小宇",
 			StudyWait: 60,
 		},
 		State: State{},
@@ -239,6 +239,8 @@ type Server struct {
 	adminToken  string
 	deviceToken string
 	store       *Store
+	/** 造句 + 语音合成（凭据在服务端，结果按字缓存） */
+	voice *voiceStore
 }
 
 func (s *Server) authorize(r *http.Request, token string) bool {
@@ -475,6 +477,7 @@ func main() {
 		adminToken:  os.Getenv("TVGUARD_ADMIN_TOKEN"),
 		deviceToken: os.Getenv("TVGUARD_DEVICE_TOKEN"),
 		store:       &Store{path: dataPath},
+		voice:       newVoiceStore(dataPath),
 	}
 	if server.adminToken == "" || server.deviceToken == "" {
 		log.Fatal("必须设置 TVGUARD_ADMIN_TOKEN 和 TVGUARD_DEVICE_TOKEN")
@@ -490,6 +493,9 @@ func main() {
 	mux.HandleFunc("/api/state", server.handleState)
 	mux.HandleFunc("/api/words", server.handleWords)
 	mux.HandleFunc("/api/word_shift", server.handleWordShift)
+	// 认字页的造句与读音（凭据只在服务端，结果按字缓存）
+	mux.HandleFunc("/api/sentence", server.handleSentence)
+	mux.HandleFunc("/api/voice", server.handleVoice)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			server.fail(w, r, http.StatusNotFound, "path")
