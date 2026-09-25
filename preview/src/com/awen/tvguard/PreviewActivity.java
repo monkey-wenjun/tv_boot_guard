@@ -51,7 +51,8 @@ public class PreviewActivity extends Activity {
 
     /** 最后一句固定鼓励 */
     private static String encourage() {
-        return who() + "，你认识这个字了吗？试着自己写一写，认一认才能解锁今天的电视额度哦";
+        // 名字只在开头那句引导里喊一次，后面都叫"小朋友"
+        return "小朋友，你认识这个字了吗？试着自己写一写，认一认才能解锁今天的电视额度哦";
     }
 
     private float scale;

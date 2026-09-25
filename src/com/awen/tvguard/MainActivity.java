@@ -103,7 +103,8 @@ public class MainActivity extends Activity {
 
     /** 最后一句固定鼓励（全文一样，服务端只合成一次，之后永远本地缓存） */
     private static String encourage() {
-        return who() + "，你认识这个字了吗？试着自己写一写，认一认才能解锁今天的电视额度哦";
+        // 名字只在开头那句引导里喊一次，后面都叫"小朋友"
+        return "小朋友，你认识这个字了吗？试着自己写一写，认一认才能解锁今天的电视额度哦";
     }
     /** 笔顺动画 */
     private StrokeOrderView gateStrokeView;
@@ -789,7 +790,10 @@ public class MainActivity extends Activity {
         column.setOrientation(LinearLayout.VERTICAL);
         column.setGravity(Gravity.CENTER_HORIZONTAL);
         column.setPadding(Math.round(40 * uiScale), 0, 0, 0);
-        row.addView(column);
+        // 右列给固定宽度：父行是 WRAP_CONTENT，weight 在这种父容器里分不到宽度，
+        // 结果拼音/笔画名被挤成两行；固定 640dp 才稳
+        row.addView(column, new LinearLayout.LayoutParams(
+                Math.round(640 * uiScale), ViewGroup.LayoutParams.WRAP_CONTENT));
 
         gateWordView = buildText("", sp(84f), MAIN_COLOR, Gravity.CENTER);
         // 让字按字体自然比例渲染：去掉额外行距、限定单行，别被布局压扁

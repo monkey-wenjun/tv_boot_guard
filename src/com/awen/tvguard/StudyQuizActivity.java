@@ -258,10 +258,9 @@ public class StudyQuizActivity extends Activity {
 
     // ── 小工具 ────────────────────────────────────────────────────────
 
-    /** 称呼：孩子名字 + 小朋友（没配就只叫"小朋友"） */
+    /** 闯关页不再喊名字（开始那句引导已经喊过），统一叫"小朋友" */
     private static String who() {
-        String name = Config.WATCHER_NAME == null ? "" : Config.WATCHER_NAME.trim();
-        return name.isEmpty() ? "小朋友" : name + "小朋友";
+        return "小朋友";
     }
 
     private String starText() {
