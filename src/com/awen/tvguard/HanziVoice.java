@@ -130,7 +130,8 @@ final class HanziVoice {
         if (!dir.exists() && !dir.mkdirs()) {
             return null;
         }
-        String name = Integer.toHexString((key + "|" + value).hashCode()) + ".mp3";
+        // 名字带 v2：服务端现在给的是 WAV，别复用本地旧的 MP3 缓存
+        String name = "v2-" + Integer.toHexString((key + "|" + value).hashCode()) + ".wav";
         File file = new File(dir, name);
         if (file.length() > 0) {
             return file;   // 本地已有

@@ -24,6 +24,7 @@ import (
 	"bytes"
 	"crypto/sha1"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -182,8 +183,9 @@ func (v *voiceStore) audioAs(text, speakerOverride string) ([]byte, error) {
 		speaker = speakerOverride
 	}
 	resource := v.resourceFor(speaker)
-	sum := sha1.Sum([]byte(speaker + "|" + text))
-	file := filepath.Join(v.dir, hex.EncodeToString(sum[:])+".mp3")
+	// 缓存键带格式版本：换成 WAV 之后旧 MP3 缓存不会被复用（电视对 24k 单声道 MP3 不认）
+	sum := sha1.Sum([]byte("pcm24-wav|" + speaker + "|" + text))
+	file := filepath.Join(v.dir, hex.EncodeToString(sum[:])+".wav")
 	if raw, err := os.ReadFile(file); err == nil && len(raw) > 0 {
 		return raw, nil // 缓存命中：不再花钱
 	}
@@ -197,7 +199,7 @@ func (v *voiceStore) audioAs(text, speakerOverride string) ([]byte, error) {
 			"text":    text,
 			"speaker": speaker,
 			"audio_params": map[string]any{
-				"format":      "mp3",
+				"format":      "pcm", // 原始 PCM，回来自己套 WAV 头（兼容性最好）
 				"sample_rate": 24000,
 			},
 		},
@@ -262,12 +264,34 @@ func (v *voiceStore) audioAs(text, speakerOverride string) ([]byte, error) {
 		}
 		return nil, errors.New(lastErr)
 	}
-	raw := audio.Bytes()
+	raw := wrapWav(audio.Bytes(), 24000)
 	tmp := file + fmt.Sprintf(".%d.tmp", time.Now().UnixNano())
 	if err := os.WriteFile(tmp, raw, 0o644); err == nil {
 		_ = os.Rename(tmp, file) // 原子落盘, 半截文件不会当缓存用
 	}
 	return raw, nil
+}
+
+/** 给 16bit 单声道 PCM 套一个标准 WAV 头（电视/手机都认） */
+func wrapWav(pcm []byte, sampleRate int) []byte {
+	const channels = 1
+	const bitsPerSample = 16
+	byteRate := sampleRate * channels * bitsPerSample / 8
+	blockAlign := channels * bitsPerSample / 8
+	header := make([]byte, 44)
+	copy(header[0:], "RIFF")
+	binary.LittleEndian.PutUint32(header[4:], uint32(36+len(pcm)))
+	copy(header[8:], "WAVEfmt ")
+	binary.LittleEndian.PutUint32(header[16:], 16) // fmt 块长度
+	binary.LittleEndian.PutUint16(header[20:], 1)  // PCM
+	binary.LittleEndian.PutUint16(header[22:], channels)
+	binary.LittleEndian.PutUint32(header[24:], uint32(sampleRate))
+	binary.LittleEndian.PutUint32(header[28:], uint32(byteRate))
+	binary.LittleEndian.PutUint16(header[32:], uint16(blockAlign))
+	binary.LittleEndian.PutUint16(header[34:], bitsPerSample)
+	copy(header[36:], "data")
+	binary.LittleEndian.PutUint32(header[40:], uint32(len(pcm)))
+	return append(header, pcm...)
 }
 
 // ── HTTP 接口 ────────────────────────────────────────────────────────
@@ -313,7 +337,7 @@ func (s *Server) handleVoice(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusServiceUnavailable, err.Error())
 		return
 	}
-	w.Header().Set("Content-Type", "audio/mpeg")
+	w.Header().Set("Content-Type", "audio/wav")
 	w.Header().Set("Cache-Control", "public, max-age=604800")
 	_, _ = w.Write(raw)
 }
