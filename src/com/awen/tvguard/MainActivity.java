@@ -424,10 +424,9 @@ public class MainActivity extends Activity {
             spoken.append(data.strokeNames[i]);
         }
         gateStrokeNamesView.setText(names.toString());
-        // 例句念完依次念：引导语 → 笔画列表 → 鼓励，然后才开始写（都是整句，服务端按文本缓存）
+        // 依次念：引导语 → 造句引子 + 例句 → 鼓励，然后直接开始写（边写边念笔名）
         introPrompt = who() + "，今天我们要认的字是" + word + "，跟着我念三遍，" + word + "，" + word
-                + "，" + word + "。接下来跟我一起学习它的笔画吧。";
-        strokePrompt = "它的笔画是，" + spoken + "。";
+                + "，" + word + "。";
         loadSentence(word);
         Log.i(Config.TAG, "认字数据: " + word + " " + data.pinyin + " "
                 + HanziData.toneName(data.tone) + " / " + data.strokeCount() + " 画");
@@ -486,32 +485,25 @@ public class MainActivity extends Activity {
      * 音频拿不到也照常开始写，不能因为网络把认字页卡住。
      */
     private void playIntro(final String word, final String sentence) {
+        // 不再单独念一遍字：引导语里已经说了"今天要认的字是X，跟着我念三遍…"
         final String spoken = sentence == null ? "" : sentence;
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                HanziVoice.play(MainActivity.this, word, spoken, new Runnable() {
+        // 例句前面加一句引子，合成成一段（缓存键就是这段文本）
+        final String sentPrompt = spoken.isEmpty()
+                ? "" : "接下来跟我一起学用" + word + "造句子吧。" + spoken;
+        playSequence(new String[]{introPrompt, sentPrompt}, 0,
+                new Runnable() {
                     @Override
                     public void run() {
-                        // 例句念完 → 引导语 → 笔画列表 → 鼓励 → 才开始写
-                        playSequence(new String[]{introPrompt, strokePrompt, encourage()}, 0,
-                                new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        runOnUiThread(new Runnable() {
-                                            @Override
-                                            public void run() {
-                                                if (gateStrokeView != null) {
-                                                    gateStrokeView.start();
-                                                }
-                                            }
-                                        });
-                                    }
-                                });
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (gateStrokeView != null) {
+                                    gateStrokeView.start();
+                                }
+                            }
+                        });
                     }
                 });
-            }
-        }, "hanzi-intro").start();
     }
 
     /**
@@ -763,6 +755,12 @@ public class MainActivity extends Activity {
             @Override
             public void onStrokeStart(int index, String name) {
                 speakStrokeName(name);
+            }
+
+            @Override
+            public void onFinished() {
+                // 三遍写完了才念最后那句（"你认识这个字了吗…解锁今天的电视额度哦"）
+                playSequence(new String[]{encourage()}, 0, null);
             }
         });
         row.addView(gateStrokeView);

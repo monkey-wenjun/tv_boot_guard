@@ -93,6 +93,12 @@ public class PreviewActivity extends Activity {
                     }
                 }, "stroke-name").start();
             }
+
+            @Override
+            public void onFinished() {
+                // 三遍写完才念最后那句
+                playSequence(new String[]{encourage()}, 0, null);
+            }
         });
         root.addView(strokeView);
 
@@ -172,8 +178,7 @@ public class PreviewActivity extends Activity {
             spoken.append(i == 0 ? "" : "，").append(data.strokeNames[i]);
         }
         introPrompt = who() + "，今天我们要认的字是" + word + "，跟着我念三遍，" + word + "，" + word
-                + "，" + word + "。接下来跟我一起学习它的笔画吧。";
-        strokePrompt = "它的笔画是，" + spoken + "。";
+                + "，" + word + "。";
         namesView.setText(names.toString());
         Log.i(Config.TAG, "预览: " + word + " " + data.pinyin + " / " + data.strokeCount() + " 画");
         // 顺序同电视：先读字 → 再读例句 → 最后才开始写（边写边念笔名，3 遍后停）
@@ -202,24 +207,21 @@ public class PreviewActivity extends Activity {
                         new Thread(new Runnable() {
                             @Override
                             public void run() {
-                                                HanziVoice.play(PreviewActivity.this, word, sentenceText, new Runnable() {
+                                // 不再单独念字：引导语里已经含"今天要认的字是X，跟着我念三遍…"
+                                final String sentPrompt = sentenceText.isEmpty()
+                                        ? "" : "接下来跟我一起学用" + word + "造句子吧。" + sentenceText;
+                                playSequence(new String[]{introPrompt, sentPrompt},
+                                        0, new Runnable() {
+                                            @Override
+                                            public void run() {
+                                                runOnUiThread(new Runnable() {
                                                     @Override
                                                     public void run() {
-                                                        // 例句念完 → 引导语 → 笔画列表 → 鼓励 → 才开始写
-                                                        playSequence(new String[]{introPrompt, strokePrompt, encourage()},
-                                                                0, new Runnable() {
-                                                                    @Override
-                                                                    public void run() {
-                                                                        runOnUiThread(new Runnable() {
-                                                                            @Override
-                                                                            public void run() {
-                                                                                strokeView.start();
-                                                                            }
-                                                                        });
-                                                                    }
-                                                                });
+                                                        strokeView.start();
                                                     }
                                                 });
+                                            }
+                                        });
                             }
                         }, "preview-play").start();
                     }

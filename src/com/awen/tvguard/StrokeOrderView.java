@@ -30,6 +30,9 @@ public class StrokeOrderView extends View {
     /** 每开始写一笔时回调一次（认字页拿它来念"横/撇/竖…"） */
     public interface Listener {
         void onStrokeStart(int index, String name);
+
+        /** 规定次数写完了（认字页拿它来念"你认识这个字了吗…"） */
+        void onFinished();
     }
 
     private final Paint panelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -161,6 +164,9 @@ public class StrokeOrderView extends View {
                     ticking = false;
                     index = strokeCount;
                     invalidate();
+                    if (listener != null) {
+                        listener.onFinished();
+                    }
                     return;
                 }
                 index = 0;
