@@ -524,6 +524,11 @@ public class MainActivity extends Activity {
         if (name == null || name.isEmpty()) {
             return;
         }
+        // "字 → 例句"还在念（introPlaying）时不念笔名：否则会 stop() 掉正在播的字，
+        // 例句就永远接不上（1.7 的日志就是这么抓到的：间隔只有 0.13 秒）
+        if (HanziVoice.introPlaying()) {
+            return;
+        }
         new Thread(new Runnable() {
             @Override
             public void run() {

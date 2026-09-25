@@ -23,6 +23,12 @@ final class HanziVoice {
 
     private static final int TIMEOUT_MS = 8000;
     private static MediaPlayer player;
+    /** intro（字 + 例句）正在播：这期间不许笔名来抢播放器 */
+    private static volatile boolean introPlaying;
+
+    static boolean introPlaying() {
+        return introPlaying;
+    }
 
     /** 先读这个字，再读整句（句子为空就只读字） */
     static boolean play(Context context, String word, String sentence) {
@@ -31,8 +37,12 @@ final class HanziVoice {
 
     /** 同上，全部读完（或读不了）后回调 onDone —— 认字页用它来"念完再开始写" */
     static boolean play(Context context, String word, String sentence, Runnable onDone) {
+        if (onDone != null) {
+            introPlaying = true;
+        }
         File wordFile = download(context, "w", word);
         if (wordFile == null) {
+            introPlaying = false;
             if (onDone != null) {
                 new Handler(Looper.getMainLooper()).post(onDone);
             }
@@ -40,7 +50,18 @@ final class HanziVoice {
         }
         File sentenceFile = sentence == null || sentence.isEmpty()
                 ? null : download(context, "text", sentence);
-        playFiles(wordFile, sentenceFile, onDone);
+        Log.i(Config.TAG, "读音文件: 字 " + wordFile.length() + "B"
+                + (sentenceFile == null ? "，句子没下到" : "，句 " + sentenceFile.length() + "B"));
+        final Runnable done = new Runnable() {
+            @Override
+            public void run() {
+                introPlaying = false;
+                if (onDone != null) {
+                    onDone.run();
+                }
+            }
+        };
+        playFiles(wordFile, sentenceFile, onDone == null ? null : done);
         return true;
     }
 
@@ -115,10 +136,23 @@ final class HanziVoice {
                 @Override
                 public void onCompletion(MediaPlayer mp) {
                     if (second != null) {
+                        // 换一个全新的 MediaPlayer 播第二段：某些电视 ROM 上
+                        // 同一个实例 reset() 之后再 setDataSource 会直接不响
                         try {
-                            mp.reset();
-                            mp.setDataSource(second.getAbsolutePath());
-                            mp.start();
+                            MediaPlayer next = new MediaPlayer();
+                            next.setDataSource(second.getAbsolutePath());
+                            next.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                                @Override
+                                public void onCompletion(MediaPlayer done) {
+                                    if (onDone != null) {
+                                        new Handler(Looper.getMainLooper()).post(onDone);
+                                    }
+                                }
+                            });
+                            next.prepare();
+                            next.start();
+                            player = next;   // 交给 stop() 管
+                            Log.i(Config.TAG, "接着读例句");
                             return;
                         } catch (Throwable t) {
                             Log.i(Config.TAG, "读句子失败: " + t);
