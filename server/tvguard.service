@@ -8,6 +8,9 @@ Type=simple
 User=tvguard
 Group=tvguard
 EnvironmentFile=/etc/tvguard.env
+# 大模型 / 豆包语音的凭据单独放一个文件（600，本仓库不提交内容）：
+# 这样重新部署主 env 不会把它覆盖掉
+EnvironmentFile=-/etc/tvguard-tts.env
 ExecStart=/opt/tvguard/tvguard-server
 Restart=always
 RestartSec=3

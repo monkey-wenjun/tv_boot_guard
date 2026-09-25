@@ -63,7 +63,7 @@ func newVoiceStore(dataFile string) *voiceStore {
 		llmModel:  envOr("TVGUARD_LLM_MODEL", "deepseek-chat"),
 		ttsAppID:  os.Getenv("TVGUARD_TTS_APPID"),
 		ttsKey:    os.Getenv("TVGUARD_TTS_ACCESS_KEY"),
-		ttsRes:    envOr("TVGUARD_TTS_RESOURCE", "volc.service_type.10029"),
+		ttsRes:    os.Getenv("TVGUARD_TTS_RESOURCE"), // 空 = 按音色自动选，见 resourceFor
 		ttsVoice:  envOr("TVGUARD_TTS_SPEAKER", "zh_female_vv_uranus_bigtts"),
 		client:    &http.Client{Timeout: 40 * time.Second},
 		sentences: map[string]string{},
@@ -81,6 +81,22 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+/**
+ * resource id 必须和音色是同一代，否则豆包回 45000010 load grant not found：
+ *   · *_uranus_bigtts → 语音合成 2.0（seed-tts-2.0）
+ *   · *_moon_bigtts   → 1.0（volc.service_type.10029，老控制台那批）
+ * 手工设了 TVGUARD_TTS_RESOURCE 就以它为准。
+ */
+func (v *voiceStore) resourceFor(speaker string) string {
+	if v.ttsRes != "" {
+		return v.ttsRes
+	}
+	if strings.Contains(speaker, "_moon_") {
+		return "volc.service_type.10029"
+	}
+	return "seed-tts-2.0"
 }
 
 // ── 造句 ─────────────────────────────────────────────────────────────
@@ -153,10 +169,20 @@ func (v *voiceStore) sentence(word string) (string, error) {
 // ── 语音合成 ─────────────────────────────────────────────────────────
 
 func (v *voiceStore) audio(text string) ([]byte, error) {
+	return v.audioAs(text, "")
+}
+
+/** speaker 为空就用默认音色；试音色时可以临时指定（缓存键带音色，不会串台） */
+func (v *voiceStore) audioAs(text, speakerOverride string) ([]byte, error) {
 	if text == "" {
 		return nil, errors.New("text 为空")
 	}
-	sum := sha1.Sum([]byte(v.ttsVoice + "|" + text))
+	speaker := v.ttsVoice
+	if speakerOverride != "" {
+		speaker = speakerOverride
+	}
+	resource := v.resourceFor(speaker)
+	sum := sha1.Sum([]byte(speaker + "|" + text))
 	file := filepath.Join(v.dir, hex.EncodeToString(sum[:])+".mp3")
 	if raw, err := os.ReadFile(file); err == nil && len(raw) > 0 {
 		return raw, nil // 缓存命中：不再花钱
@@ -169,7 +195,7 @@ func (v *voiceStore) audio(text string) ([]byte, error) {
 		"user": map[string]string{"uid": "tvguard"},
 		"req_params": map[string]any{
 			"text":    text,
-			"speaker": v.ttsVoice,
+			"speaker": speaker,
 			"audio_params": map[string]any{
 				"format":      "mp3",
 				"sample_rate": 24000,
@@ -182,10 +208,13 @@ func (v *voiceStore) audio(text string) ([]byte, error) {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Api-App-Key", v.ttsAppID)
+	// 注意：语音合成用 X-Api-App-Id，语音识别才是 X-Api-App-Key ——
+	// 写错的话豆包回 45000010 load grant not found（在这上面栽过一次）
+	req.Header.Set("X-Api-App-Id", v.ttsAppID)
 	req.Header.Set("X-Api-Access-Key", v.ttsKey)
-	req.Header.Set("X-Api-Resource-Id", v.ttsRes)
+	req.Header.Set("X-Api-Resource-Id", resource)
 	req.Header.Set("X-Api-Connect-Id", fmt.Sprintf("tvguard-%d", time.Now().UnixNano()))
+	req.Header.Set("X-Api-Request-Id", fmt.Sprintf("tvguard-%d", time.Now().UnixNano()))
 	resp, err := v.client.Do(req)
 	if err != nil {
 		return nil, err
@@ -250,7 +279,7 @@ func (s *Server) handleSentence(w http.ResponseWriter, r *http.Request) {
 	}
 	word := strings.TrimSpace(r.URL.Query().Get("w"))
 	if word == "" {
-		word = strings.TrimSpace(r.FormValue("w"))   // 电视那边走 POST 表单
+		word = strings.TrimSpace(r.FormValue("w")) // 电视那边走 POST 表单
 	}
 	if word == "" {
 		s.fail(w, r, http.StatusBadRequest, "缺少 w（要造句的字）")
@@ -273,7 +302,7 @@ func (s *Server) handleVoice(w http.ResponseWriter, r *http.Request) {
 	if text == "" {
 		text = strings.TrimSpace(r.URL.Query().Get("w"))
 	}
-	raw, err := s.voice.audio(text)
+	raw, err := s.voice.audioAs(text, strings.TrimSpace(r.URL.Query().Get("speaker")))
 	if err != nil {
 		s.fail(w, r, http.StatusServiceUnavailable, err.Error())
 		return
