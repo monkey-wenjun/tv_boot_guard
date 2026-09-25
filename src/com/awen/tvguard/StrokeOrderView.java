@@ -25,6 +25,7 @@ public class StrokeOrderView extends View {
     private static final long GAP_MS = 900L;      // 一笔写完停一下（顺便留给"念笔名"）
     private static final long LOOP_MS = 2200L;    // 整字写完停一下
     private static final long START_MS = 1000L;   // 刚切到这个字先空一下
+    private static final int MAX_ROUNDS = 3;      // 写 3 遍就停（边写边念也念 3 遍）
 
     /** 每开始写一笔时回调一次（认字页拿它来念"横/撇/竖…"） */
     public interface Listener {
@@ -48,6 +49,9 @@ public class StrokeOrderView extends View {
     private long waitMs = START_MS;
     private long lastTick;
     private boolean ticking;
+    /** 是否已经被"放行"开始写（念完字和例句才放行，见 MainActivity.playIntro） */
+    private boolean allowed;
+    private int rounds;
     private Listener listener;
 
     private final Runnable tick = new Runnable() {
@@ -100,6 +104,18 @@ public class StrokeOrderView extends View {
         invalidate();
     }
 
+    /** 从头开始写（认字页念完"字 + 例句"后调它；点 🔊 重来一遍也调它） */
+    void start() {
+        allowed = true;
+        rounds = 0;
+        reset();
+        ticking = true;
+        lastTick = SystemClock.uptimeMillis();
+        postDelayed(tick, START_MS);
+        notifyStrokeStart();   // 第一笔的名字也要念
+        invalidate();
+    }
+
     void setListener(Listener listener) {
         this.listener = listener;
     }
@@ -109,11 +125,6 @@ public class StrokeOrderView extends View {
         progress = 0f;
         waitMs = START_MS;
         lastTick = SystemClock.uptimeMillis();
-        notifyStrokeStart();
-        if (!ticking) {
-            ticking = true;
-            postDelayed(tick, TICK_MS);
-        }
     }
 
     @Override
@@ -126,11 +137,7 @@ public class StrokeOrderView extends View {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        if (strokeCount > 0 && !ticking) {
-            ticking = true;
-            lastTick = SystemClock.uptimeMillis();
-            postDelayed(tick, TICK_MS);
-        }
+        // 只有被 start() 放行过才自己动，否则等认字页念完再开始
     }
 
     private void advance() {
@@ -148,6 +155,14 @@ public class StrokeOrderView extends View {
             progress = 0f;
             index++;
             if (index >= strokeCount) {
+                rounds++;
+                if (rounds >= MAX_ROUNDS) {
+                    // 3 遍写完就停住：笔画全留在画面里，也不再念笔名
+                    ticking = false;
+                    index = strokeCount;
+                    invalidate();
+                    return;
+                }
                 index = 0;
                 waitMs = LOOP_MS;
             } else {

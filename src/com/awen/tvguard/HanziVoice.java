@@ -2,6 +2,8 @@ package com.awen.tvguard;
 
 import android.content.Context;
 import android.media.MediaPlayer;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import java.io.File;
@@ -24,13 +26,21 @@ final class HanziVoice {
 
     /** 先读这个字，再读整句（句子为空就只读字） */
     static boolean play(Context context, String word, String sentence) {
+        return play(context, word, sentence, null);
+    }
+
+    /** 同上，全部读完（或读不了）后回调 onDone —— 认字页用它来"念完再开始写" */
+    static boolean play(Context context, String word, String sentence, Runnable onDone) {
         File wordFile = download(context, "w", word);
         if (wordFile == null) {
+            if (onDone != null) {
+                new Handler(Looper.getMainLooper()).post(onDone);
+            }
             return false;
         }
         File sentenceFile = sentence == null || sentence.isEmpty()
                 ? null : download(context, "text", sentence);
-        playFiles(context, wordFile, sentenceFile);
+        playFiles(wordFile, sentenceFile, onDone);
         return true;
     }
 
@@ -96,30 +106,37 @@ final class HanziVoice {
         }
     }
 
-    private static void playFiles(Context context, File first, File second) {
+    private static void playFiles(File first, final File second, final Runnable onDone) {
         stop();
         try {
             player = new MediaPlayer();
             player.setDataSource(first.getAbsolutePath());
-            if (second != null) {
-                player.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
-                    @Override
-                    public void onCompletion(MediaPlayer mp) {
+            player.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                @Override
+                public void onCompletion(MediaPlayer mp) {
+                    if (second != null) {
                         try {
                             mp.reset();
                             mp.setDataSource(second.getAbsolutePath());
                             mp.start();
+                            return;
                         } catch (Throwable t) {
                             Log.i(Config.TAG, "读句子失败: " + t);
                         }
                     }
-                });
-            }
+                    if (onDone != null) {
+                        new Handler(Looper.getMainLooper()).post(onDone);
+                    }
+                }
+            });
             player.prepare();
             player.start();
         } catch (Throwable t) {
             Log.i(Config.TAG, "播放失败: " + t);
             stop();
+            if (onDone != null) {
+                new Handler(Looper.getMainLooper()).post(onDone);
+            }
         }
     }
 }

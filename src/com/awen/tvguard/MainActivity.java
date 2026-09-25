@@ -431,7 +431,13 @@ public class MainActivity extends Activity {
                         CloudSync.fetch(MainActivity.this, "/api/sentence", params);
                 final String sentence = result == null ? null : result.get("sentence");
                 if (sentence == null || sentence.isEmpty()) {
-                    Log.i(Config.TAG, "没拿到造句（服务端没配大模型？）");
+                    Log.i(Config.TAG, "没拿到造句（服务端没配大模型？），仍然开始写");
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            playIntro(word, "");
+                        }
+                    });
                     return;
                 }
                 Log.i(Config.TAG, "造句: " + word + " → " + sentence);
@@ -447,10 +453,37 @@ public class MainActivity extends Activity {
                                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                         }
                         gateSentenceView.setText(spannable);
+                        playIntro(word, sentence);
                     }
                 });
             }
         }, "hanzi-sentence").start();
+    }
+
+    /**
+     * 认字的顺序：**先读字 → 再读例句 → 最后开始写（边写边念笔名）**。
+     * 音频拿不到也照常开始写，不能因为网络把认字页卡住。
+     */
+    private void playIntro(final String word, final String sentence) {
+        final String spoken = sentence == null ? "" : sentence;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                HanziVoice.play(MainActivity.this, word, spoken, new Runnable() {
+                    @Override
+                    public void run() {
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (gateStrokeView != null) {
+                                    gateStrokeView.start();
+                                }
+                            }
+                        });
+                    }
+                });
+            }
+        }, "hanzi-intro").start();
     }
 
     /**
@@ -474,13 +507,11 @@ public class MainActivity extends Activity {
                 if (speakButton == null) {
                     return;
                 }
-                if (ttsReady && ttsChinese) {
-                    speakButton.setEnabled(true);
-                    speakButton.setText("🔊 听读音");
-                } else {
-                    speakButton.setEnabled(false);
-                    speakButton.setText("电视没有中文语音包");
-                }
+                // 读音以服务端合成的豆包语音为主（童声），系统 TTS 只是兜底 ——
+                // 所以电视没有中文语音包也照样能按，不再把按钮禁掉
+                speakButton.setEnabled(true);
+                speakButton.setText(ttsReady && ttsChinese
+                        ? "🔊 听读音" : "🔊 听读音（服务端）");
             }
         });
     }
@@ -513,29 +544,9 @@ public class MainActivity extends Activity {
             sentence = sentence.substring("例句　".length());
         }
         final String spoken = sentence;
-        // 优先服务端合成的豆包语音（先读字、再读例句）；拿不到再退回系统 TTS
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                if (HanziVoice.play(MainActivity.this, word, spoken)) {
-                    Log.i(Config.TAG, "读音走服务端: " + word
-                            + (spoken.isEmpty() ? "" : " / " + spoken));
-                    return;
-                }
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (tts != null && ttsReady && ttsChinese) {
-                            Log.i(Config.TAG, "服务端没读音，退回系统 TTS: " + word);
-                            tts.speak(word, TextToSpeech.QUEUE_FLUSH, null, "word");
-                        } else {
-                            Toast.makeText(MainActivity.this, "这台电视没有语音包，服务端也还没配读音",
-                                    Toast.LENGTH_LONG).show();
-                        }
-                    }
-                });
-            }
-        }, "hanzi-voice").start();
+        // 按 🔊 就是"重来一遍"：字 → 例句 → 重新开始写
+        Log.i(Config.TAG, "重读一遍: " + word + (spoken.isEmpty() ? "" : " / " + spoken));
+        playIntro(word, spoken);
     }
 
     /** 认字页起来后按钮锁 N 秒: 让孩子先认真看/写一会, 时间到才能点确认 */
@@ -711,7 +722,6 @@ public class MainActivity extends Activity {
 
         gateSentenceView = buildText("", sp(24f), 0xFFFFD166, Gravity.CENTER);
         gateSentenceView.setPadding(0, Math.round(10 * uiScale), 0, 0);
-        column.addView(gateSentenceView);
 
         speakButton = new Button(this);
         speakButton.setText("🔊 听读音");
@@ -720,7 +730,7 @@ public class MainActivity extends Activity {
         speakButton.setBackground(gradient(0xFF2B3038, 0xFF454C56));
         speakButton.setAllCaps(false);
         speakButton.setFocusable(true);
-        speakButton.setEnabled(false);
+        speakButton.setEnabled(true);   // 读音走服务端，不依赖系统语音包
         speakButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
@@ -734,6 +744,10 @@ public class MainActivity extends Activity {
         column.addView(speakButton);
 
         gateSection.addView(row);
+
+        // 例句单独占一整行（不塞在右边那一列里，否则长句子会被截断）
+        gateSection.addView(gateSentenceView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         gateHintView = buildText("先认一认, 再写一写", sp(20f), PARAM_COLOR, Gravity.CENTER);
         gateHintView.setPadding(0, Math.round(10 * uiScale), 0, 0);
