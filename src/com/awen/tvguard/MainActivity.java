@@ -89,6 +89,20 @@ public class MainActivity extends Activity {
     private TextView gateStrokeNamesView;
     /** 用这个字造的句子（大模型生成，服务端缓存） */
     private TextView gateSentenceView;
+    /** 例句之后念的引导语：「小宇小朋友，今天我们要认的字是 X，跟着我念三遍…」 */
+    private String introPrompt = "";
+    /** 接着念的笔画列表：「它的笔画是，撇点，撇，横…」（逗号分隔，念得慢） */
+    private String strokePrompt = "";
+    /** 称呼：孩子的名字 + 小朋友（Config.WATCHER_NAME），没配名字就只有"小朋友" */
+    private static String who() {
+        String name = Config.WATCHER_NAME == null ? "" : Config.WATCHER_NAME.trim();
+        return name.isEmpty() ? "小朋友" : name + "小朋友";
+    }
+
+    /** 最后一句固定鼓励（全文一样，服务端只合成一次，之后永远本地缓存） */
+    private static String encourage() {
+        return who() + "，你认识这个字了吗？试着自己写一写，认一认才能解锁今天的电视额度哦";
+    }
     /** 笔顺动画 */
     private StrokeOrderView gateStrokeView;
     private Button speakButton;
@@ -400,13 +414,20 @@ public class MainActivity extends Activity {
         gatePinyinView.setText(data.pinyin + "　" + HanziData.toneName(data.tone));
         StringBuilder names = new StringBuilder();
         names.append("共 ").append(data.strokeCount()).append(" 画：");
+        StringBuilder spoken = new StringBuilder();
         for (int i = 0; i < data.strokeNames.length; i++) {
             if (i > 0) {
                 names.append(' ');
+                spoken.append('，');   // 用逗号：TTS 会在每个笔画后停一下，小孩跟得上
             }
             names.append(data.strokeNames[i]);
+            spoken.append(data.strokeNames[i]);
         }
         gateStrokeNamesView.setText(names.toString());
+        // 例句念完依次念：引导语 → 笔画列表 → 鼓励，然后才开始写（都是整句，服务端按文本缓存）
+        introPrompt = who() + "，今天我们要认的字是" + word + "，跟着我念三遍，" + word + "，" + word
+                + "，" + word + "。接下来跟我一起学习它的笔画吧。";
+        strokePrompt = "它的笔画是，" + spoken + "。";
         loadSentence(word);
         Log.i(Config.TAG, "认字数据: " + word + " " + data.pinyin + " "
                 + HanziData.toneName(data.tone) + " / " + data.strokeCount() + " 画");
@@ -472,18 +493,55 @@ public class MainActivity extends Activity {
                 HanziVoice.play(MainActivity.this, word, spoken, new Runnable() {
                     @Override
                     public void run() {
-                        runOnUiThread(new Runnable() {
-                            @Override
-                            public void run() {
-                                if (gateStrokeView != null) {
-                                    gateStrokeView.start();
-                                }
-                            }
-                        });
+                        // 例句念完 → 引导语 → 笔画列表 → 鼓励 → 才开始写
+                        playSequence(new String[]{introPrompt, strokePrompt, encourage()}, 0,
+                                new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        runOnUiThread(new Runnable() {
+                                            @Override
+                                            public void run() {
+                                                if (gateStrokeView != null) {
+                                                    gateStrokeView.start();
+                                                }
+                                            }
+                                        });
+                                    }
+                                });
                     }
                 });
             }
         }, "hanzi-intro").start();
+    }
+
+    /**
+     * 一段一段接着念。每一段都在**后台线程**里起播：HanziVoice 要下载音频，
+     * 而它的完成回调是 post 到主线程的，直接在回调里播下一段会
+     * NetworkOnMainThreadException 被吞掉（"没念"的老毛病）。
+     */
+    private void playSequence(final String[] parts, final int index, final Runnable onDone) {
+        if (parts == null || index >= parts.length) {
+            if (onDone != null) {
+                onDone.run();
+            }
+            return;
+        }
+        final String part = parts[index];
+        if (part == null || part.isEmpty()) {
+            playSequence(parts, index + 1, onDone);
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                HanziVoice.play(MainActivity.this, part, null, new Runnable() {
+                    @Override
+                    public void run() {
+                        playSequence(parts, index + 1, onDone);
+                    }
+                });
+            }
+        }, "hanzi-seq").start();
     }
 
     /**

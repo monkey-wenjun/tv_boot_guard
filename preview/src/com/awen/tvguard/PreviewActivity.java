@@ -37,6 +37,20 @@ public class PreviewActivity extends Activity {
     private TextToSpeech tts;
     private boolean ttsReady;
     private boolean ttsChinese;
+    /** 例句之后念的引导语 */
+    private String introPrompt = "";
+    /** 接着念的笔画列表（逗号分隔，念得慢） */
+    private String strokePrompt = "";
+    /** 称呼：孩子的名字 + 小朋友，没配名字就只有"小朋友" */
+    private static String who() {
+        String name = Config.WATCHER_NAME == null ? "" : Config.WATCHER_NAME.trim();
+        return name.isEmpty() ? "小朋友" : name + "小朋友";
+    }
+
+    /** 最后一句固定鼓励 */
+    private static String encourage() {
+        return who() + "，你认识这个字了吗？试着自己写一写，认一认才能解锁今天的电视额度哦";
+    }
 
     private float scale;
 
@@ -151,9 +165,15 @@ public class PreviewActivity extends Activity {
         }
         pinyinView.setText(data.pinyin + "　" + HanziData.toneName(data.tone));
         StringBuilder names = new StringBuilder("共 ").append(data.strokeCount()).append(" 画：");
+        StringBuilder spoken = new StringBuilder();
         for (int i = 0; i < data.strokeNames.length; i++) {
             names.append(i == 0 ? "" : " ").append(data.strokeNames[i]);
+            // 用逗号分隔：TTS 会在每个笔画后停顿，语速听着就慢下来了
+            spoken.append(i == 0 ? "" : "，").append(data.strokeNames[i]);
         }
+        introPrompt = who() + "，今天我们要认的字是" + word + "，跟着我念三遍，" + word + "，" + word
+                + "，" + word + "。接下来跟我一起学习它的笔画吧。";
+        strokePrompt = "它的笔画是，" + spoken + "。";
         namesView.setText(names.toString());
         Log.i(Config.TAG, "预览: " + word + " " + data.pinyin + " / " + data.strokeCount() + " 画");
         // 顺序同电视：先读字 → 再读例句 → 最后才开始写（边写边念笔名，3 遍后停）
@@ -176,22 +196,62 @@ public class PreviewActivity extends Activity {
                         } else {
                             sentenceView.setText("");
                         }
-                        HanziVoice.play(PreviewActivity.this, word,
-                                sentence == null ? "" : sentence, new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        runOnUiThread(new Runnable() {
-                                            @Override
-                                            public void run() {
-                                                strokeView.start();
-                                            }
-                                        });
-                                    }
-                                });
+                        // 必须放后台线程：play() 里要下载音频，在 UI 线程上会抛
+                        // NetworkOnMainThreadException 被吞掉，结果只念字、不念例句
+                        final String sentenceText = sentence == null ? "" : sentence;
+                        new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                                HanziVoice.play(PreviewActivity.this, word, sentenceText, new Runnable() {
+                                                    @Override
+                                                    public void run() {
+                                                        // 例句念完 → 引导语 → 笔画列表 → 鼓励 → 才开始写
+                                                        playSequence(new String[]{introPrompt, strokePrompt, encourage()},
+                                                                0, new Runnable() {
+                                                                    @Override
+                                                                    public void run() {
+                                                                        runOnUiThread(new Runnable() {
+                                                                            @Override
+                                                                            public void run() {
+                                                                                strokeView.start();
+                                                                            }
+                                                                        });
+                                                                    }
+                                                                });
+                                                    }
+                                                });
+                            }
+                        }, "preview-play").start();
                     }
                 });
             }
         }, "preview-intro").start();
+    }
+
+    /** 一段一段接着念（每段都在后台线程起播：HanziVoice 要下载音频） */
+    private void playSequence(final String[] parts, final int index, final Runnable onDone) {
+        if (parts == null || index >= parts.length) {
+            if (onDone != null) {
+                onDone.run();
+            }
+            return;
+        }
+        final String part = parts[index];
+        if (part == null || part.isEmpty()) {
+            playSequence(parts, index + 1, onDone);
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                HanziVoice.play(PreviewActivity.this, part, null, new Runnable() {
+                    @Override
+                    public void run() {
+                        playSequence(parts, index + 1, onDone);
+                    }
+                });
+            }
+        }, "preview-seq").start();
     }
 
     private void initTts() {
