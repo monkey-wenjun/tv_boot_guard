@@ -485,6 +485,22 @@ public class MainActivity extends Activity {
         });
     }
 
+    /**
+     * 念笔名（横/撇/竖/横折钩…）。走服务端 TTS，服务端按文本缓存、电视本地也缓存，
+     * 二十来个笔名合成一次就够了，之后每次都是读本地文件。
+     */
+    private void speakStrokeName(final String name) {
+        if (name == null || name.isEmpty()) {
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                HanziVoice.play(MainActivity.this, name, null);
+            }
+        }, "stroke-name").start();
+    }
+
     private void speakWord() {
         final String word = String.valueOf(gateWordView.getText());
         if (word.isEmpty()) {
@@ -667,6 +683,14 @@ public class MainActivity extends Activity {
         gateStrokeView = new StrokeOrderView(this);
         int panel = Math.round(235 * uiScale);
         gateStrokeView.setLayoutParams(new LinearLayout.LayoutParams(panel, panel));
+        // 每开始写一笔就念一下笔名（横/撇/竖…）—— 音频走服务端 TTS，
+        // 按"名字"缓存，二十来个笔名只合成一次，以后都是本地文件复用
+        gateStrokeView.setListener(new StrokeOrderView.Listener() {
+            @Override
+            public void onStrokeStart(int index, String name) {
+                speakStrokeName(name);
+            }
+        });
         row.addView(gateStrokeView);
 
         LinearLayout column = new LinearLayout(this);

@@ -21,10 +21,15 @@ public class StrokeOrderView extends View {
     private static final float DATA = 1024f;      // 数据坐标系边长
     private static final float BRUSH = 135f;      // 笔尖扫过的宽度（数据坐标）
     private static final long TICK_MS = 33L;      // 帧间隔（电视上 30fps 够用，软渲染别太贪）
-    private static final long STROKE_MS = 460L;   // 一笔写多久
-    private static final long GAP_MS = 520L;      // 一笔写完停一下
-    private static final long LOOP_MS = 1800L;    // 整字写完停一下
-    private static final long START_MS = 800L;    // 刚切到这个字先空一下
+    private static final long STROKE_MS = 1100L;  // 一笔写多久（放慢：小孩要跟得上）
+    private static final long GAP_MS = 900L;      // 一笔写完停一下（顺便留给"念笔名"）
+    private static final long LOOP_MS = 2200L;    // 整字写完停一下
+    private static final long START_MS = 1000L;   // 刚切到这个字先空一下
+
+    /** 每开始写一笔时回调一次（认字页拿它来念"横/撇/竖…"） */
+    public interface Listener {
+        void onStrokeStart(int index, String name);
+    }
 
     private final Paint panelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint donePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -43,6 +48,7 @@ public class StrokeOrderView extends View {
     private long waitMs = START_MS;
     private long lastTick;
     private boolean ticking;
+    private Listener listener;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -94,11 +100,16 @@ public class StrokeOrderView extends View {
         invalidate();
     }
 
+    void setListener(Listener listener) {
+        this.listener = listener;
+    }
+
     private void reset() {
         index = 0;
         progress = 0f;
         waitMs = START_MS;
         lastTick = SystemClock.uptimeMillis();
+        notifyStrokeStart();
         if (!ticking) {
             ticking = true;
             postDelayed(tick, TICK_MS);
@@ -142,7 +153,16 @@ public class StrokeOrderView extends View {
             } else {
                 waitMs = GAP_MS;
             }
+            notifyStrokeStart();
         }
+    }
+
+    private void notifyStrokeStart() {
+        if (listener == null || strokeCount == 0) {
+            return;
+        }
+        String name = index < names.length ? names[index] : "";
+        listener.onStrokeStart(index, name);
     }
 
     @Override

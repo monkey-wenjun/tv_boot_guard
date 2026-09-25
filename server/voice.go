@@ -290,6 +290,12 @@ func (s *Server) handleSentence(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusServiceUnavailable, err.Error())
 		return
 	}
+	// 电视/手机两个 App 拿的是 ?format=text（key=value），和 /api/config 一套约定
+	if wantsText(r) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		io.WriteString(w, "ok=1\nword="+word+"\nsentence="+text+"\n")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "word": word, "sentence": text})
 }
 
