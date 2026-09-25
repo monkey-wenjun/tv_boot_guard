@@ -27,6 +27,13 @@ require_file "$BUILD_TOOLS/zipalign"
 require_file "$BUILD_TOOLS/apksigner"
 require_file "$JAVA_HOME/bin/javac"
 
+# 认字页的字数据（拼音/笔画名/笔顺图形）不进仓库, 构建时按需生成
+if [ ! -d "$PROJECT_DIR/assets/hanzi" ]; then
+    echo "缺少 assets/hanzi（认字页数据），先跑一次生成脚本:" >&2
+    echo "  node tools/hanzi/gen-hanzi.mjs      # 见 tools/hanzi/README.md" >&2
+    exit 1
+fi
+
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR/classes" "$BUILD_DIR/dex"
 cd "$PROJECT_DIR"
@@ -44,6 +51,7 @@ echo "[1/5] aapt2 compile + link"
     --version-code 1 \
     --version-name "$VERSION_NAME" \
     --replace-version \
+    -A "$PROJECT_DIR/assets" \
     "$BUILD_DIR/res.zip"
 
 echo "[2/5] javac"

@@ -1,0 +1,9 @@
+/home/wenjun/Documents/code/tv_boot_guard/desktop/tv-remote/target/release/deps/ab_glyph_rasterizer-d5b9d9fe6ef95b2e.d: /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/ab_glyph_rasterizer-0.1.10/src/lib.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/ab_glyph_rasterizer-0.1.10/src/geometry.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/ab_glyph_rasterizer-0.1.10/src/raster.rs
+
+/home/wenjun/Documents/code/tv_boot_guard/desktop/tv-remote/target/release/deps/libab_glyph_rasterizer-d5b9d9fe6ef95b2e.rlib: /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/ab_glyph_rasterizer-0.1.10/src/lib.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/ab_glyph_rasterizer-0.1.10/src/geometry.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/ab_glyph_rasterizer-0.1.10/src/raster.rs
+
+/home/wenjun/Documents/code/tv_boot_guard/desktop/tv-remote/target/release/deps/libab_glyph_rasterizer-d5b9d9fe6ef95b2e.rmeta: /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/ab_glyph_rasterizer-0.1.10/src/lib.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/ab_glyph_rasterizer-0.1.10/src/geometry.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/ab_glyph_rasterizer-0.1.10/src/raster.rs
+
+/home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/ab_glyph_rasterizer-0.1.10/src/lib.rs:
+/home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/ab_glyph_rasterizer-0.1.10/src/geometry.rs:
+/home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/ab_glyph_rasterizer-0.1.10/src/raster.rs:

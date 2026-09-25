@@ -1,0 +1,10 @@
+/home/wenjun/Documents/code/tv_boot_guard/desktop/tv-remote/target/release/deps/autocfg-71fa79c007069516.d: /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/autocfg-1.5.1/src/lib.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/autocfg-1.5.1/src/error.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/autocfg-1.5.1/src/rustc.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/autocfg-1.5.1/src/version.rs
+
+/home/wenjun/Documents/code/tv_boot_guard/desktop/tv-remote/target/release/deps/libautocfg-71fa79c007069516.rlib: /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/autocfg-1.5.1/src/lib.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/autocfg-1.5.1/src/error.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/autocfg-1.5.1/src/rustc.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/autocfg-1.5.1/src/version.rs
+
+/home/wenjun/Documents/code/tv_boot_guard/desktop/tv-remote/target/release/deps/libautocfg-71fa79c007069516.rmeta: /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/autocfg-1.5.1/src/lib.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/autocfg-1.5.1/src/error.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/autocfg-1.5.1/src/rustc.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/autocfg-1.5.1/src/version.rs
+
+/home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/autocfg-1.5.1/src/lib.rs:
+/home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/autocfg-1.5.1/src/error.rs:
+/home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/autocfg-1.5.1/src/rustc.rs:
+/home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/autocfg-1.5.1/src/version.rs:

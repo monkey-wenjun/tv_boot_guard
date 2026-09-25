@@ -1,0 +1,10 @@
+/home/wenjun/Documents/code/tv_boot_guard/desktop/tv-remote/target/release/deps/memoffset-ba5c5be2e06604d8.d: /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/memoffset-0.9.1/src/lib.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/memoffset-0.9.1/src/raw_field.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/memoffset-0.9.1/src/offset_of.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/memoffset-0.9.1/src/span_of.rs
+
+/home/wenjun/Documents/code/tv_boot_guard/desktop/tv-remote/target/release/deps/libmemoffset-ba5c5be2e06604d8.rlib: /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/memoffset-0.9.1/src/lib.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/memoffset-0.9.1/src/raw_field.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/memoffset-0.9.1/src/offset_of.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/memoffset-0.9.1/src/span_of.rs
+
+/home/wenjun/Documents/code/tv_boot_guard/desktop/tv-remote/target/release/deps/libmemoffset-ba5c5be2e06604d8.rmeta: /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/memoffset-0.9.1/src/lib.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/memoffset-0.9.1/src/raw_field.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/memoffset-0.9.1/src/offset_of.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/memoffset-0.9.1/src/span_of.rs
+
+/home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/memoffset-0.9.1/src/lib.rs:
+/home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/memoffset-0.9.1/src/raw_field.rs:
+/home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/memoffset-0.9.1/src/offset_of.rs:
+/home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/memoffset-0.9.1/src/span_of.rs:

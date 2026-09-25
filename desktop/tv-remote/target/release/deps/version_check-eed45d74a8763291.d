@@ -1,0 +1,10 @@
+/home/wenjun/Documents/code/tv_boot_guard/desktop/tv-remote/target/release/deps/version_check-eed45d74a8763291.d: /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/version_check-0.9.5/src/lib.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/version_check-0.9.5/src/version.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/version_check-0.9.5/src/channel.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/version_check-0.9.5/src/date.rs
+
+/home/wenjun/Documents/code/tv_boot_guard/desktop/tv-remote/target/release/deps/libversion_check-eed45d74a8763291.rlib: /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/version_check-0.9.5/src/lib.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/version_check-0.9.5/src/version.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/version_check-0.9.5/src/channel.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/version_check-0.9.5/src/date.rs
+
+/home/wenjun/Documents/code/tv_boot_guard/desktop/tv-remote/target/release/deps/libversion_check-eed45d74a8763291.rmeta: /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/version_check-0.9.5/src/lib.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/version_check-0.9.5/src/version.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/version_check-0.9.5/src/channel.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/version_check-0.9.5/src/date.rs
+
+/home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/version_check-0.9.5/src/lib.rs:
+/home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/version_check-0.9.5/src/version.rs:
+/home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/version_check-0.9.5/src/channel.rs:
+/home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/version_check-0.9.5/src/date.rs:

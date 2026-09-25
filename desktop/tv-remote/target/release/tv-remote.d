@@ -1,0 +1,1 @@
+/home/wenjun/Documents/code/tv_boot_guard/desktop/tv-remote/target/release/tv-remote: /home/wenjun/Documents/code/tv_boot_guard/desktop/tv-remote/src/lib.rs /home/wenjun/Documents/code/tv_boot_guard/desktop/tv-remote/src/main.rs

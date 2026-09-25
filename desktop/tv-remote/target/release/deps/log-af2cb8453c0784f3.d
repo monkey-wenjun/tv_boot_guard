@@ -1,0 +1,10 @@
+/home/wenjun/Documents/code/tv_boot_guard/desktop/tv-remote/target/release/deps/log-af2cb8453c0784f3.d: /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/log-0.4.34/src/lib.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/log-0.4.34/src/macros.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/log-0.4.34/src/serde.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/log-0.4.34/src/__private_api.rs
+
+/home/wenjun/Documents/code/tv_boot_guard/desktop/tv-remote/target/release/deps/liblog-af2cb8453c0784f3.rlib: /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/log-0.4.34/src/lib.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/log-0.4.34/src/macros.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/log-0.4.34/src/serde.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/log-0.4.34/src/__private_api.rs
+
+/home/wenjun/Documents/code/tv_boot_guard/desktop/tv-remote/target/release/deps/liblog-af2cb8453c0784f3.rmeta: /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/log-0.4.34/src/lib.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/log-0.4.34/src/macros.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/log-0.4.34/src/serde.rs /home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/log-0.4.34/src/__private_api.rs
+
+/home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/log-0.4.34/src/lib.rs:
+/home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/log-0.4.34/src/macros.rs:
+/home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/log-0.4.34/src/serde.rs:
+/home/wenjun/.cargo/registry/src/mirrors.tuna.tsinghua.edu.cn-4dc01642fd091eda/log-0.4.34/src/__private_api.rs:

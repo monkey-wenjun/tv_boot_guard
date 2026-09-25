@@ -11,6 +11,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.speech.tts.TextToSpeech;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -81,6 +82,17 @@ public class MainActivity extends Activity {
     private LinearLayout statusSection;
     private TextView gateTitleView;
     private TextView gateWordView;
+    /** 拼音 + 声调（hǎo　第三声） */
+    private TextView gatePinyinView;
+    /** 笔画名序列（共 6 画：撇点 撇 横 横撇 竖钩 横） */
+    private TextView gateStrokeNamesView;
+    /** 笔顺动画 */
+    private StrokeOrderView gateStrokeView;
+    private Button speakButton;
+    /** 读音。电视上不一定有中文语音包, 没有就把按钮标出来 */
+    private TextToSpeech tts;
+    private boolean ttsReady;
+    private boolean ttsChinese;
     private TextView gateHintView;
     private TextView gateFooter;
     private TextView reminderView;
@@ -250,6 +262,16 @@ public class MainActivity extends Activity {
         super.onPause();
     }
 
+    @Override
+    protected void onDestroy() {
+        if (tts != null) {
+            tts.stop();
+            tts.shutdown();
+            tts = null;
+        }
+        super.onDestroy();
+    }
+
     /**
      * launchMode 是 singleTask, 界面已经开着时再发 intent 只会走这里(不会走
      * onCreate), 所以指令要在这里再解析一次。
@@ -340,7 +362,10 @@ public class MainActivity extends Activity {
         gateHintView.setVisibility(View.VISIBLE);
         gateWordView.setText(word);
         // 两个字的话字号小一点, 免得顶出屏幕
-        gateWordView.setTextSize(sp(word.length() > 1 ? 120f : 190f));
+        gateWordView.setTextSize(sp(word.length() > 1 ? 110f : 150f));
+        if (!alreadyShowing) {
+            showHanziData(word);
+        }
         learnedButton.setVisibility(View.VISIBLE);
         gateSection.setVisibility(View.VISIBLE);
         statusSection.setVisibility(View.GONE);
@@ -349,6 +374,83 @@ public class MainActivity extends Activity {
             Log.i(Config.TAG, "今天要认的字: " + word + ", 认完才开哔哩哔哩");
         }
         showingBlocked = false;
+    }
+
+    /**
+     * 把关照这个字的笔顺数据摆上去: 拼音 + 声调、笔画名、笔顺动画、读音。
+     * 数据是按需从 assets/hanzi/&lt;码点&gt;.json 读的（一个字 2~3KB），家长自己导入的
+     * 生僻字可能没有数据 —— 那就只显示大字，不显示笔顺, 不给小孩添乱。
+     */
+    private void showHanziData(String word) {
+        HanziData data = HanziData.load(this, word);
+        gateStrokeView.setData(data);
+        if (data == null || data.strokeCount() == 0) {
+            gatePinyinView.setText("");
+            gateStrokeNamesView.setText("");
+            gateStrokeView.setVisibility(View.GONE);
+            if (speakButton != null) {
+                speakButton.setVisibility(View.GONE);
+            }
+            return;
+        }
+        gateStrokeView.setVisibility(View.VISIBLE);
+        gatePinyinView.setText(data.pinyin + "　" + HanziData.toneName(data.tone));
+        StringBuilder names = new StringBuilder();
+        names.append("共 ").append(data.strokeCount()).append(" 画：");
+        for (int i = 0; i < data.strokeNames.length; i++) {
+            if (i > 0) {
+                names.append(' ');
+            }
+            names.append(data.strokeNames[i]);
+        }
+        gateStrokeNamesView.setText(names.toString());
+        Log.i(Config.TAG, "认字数据: " + word + " " + data.pinyin + " "
+                + HanziData.toneName(data.tone) + " / " + data.strokeCount() + " 画");
+        initTts();
+    }
+
+    /**
+     * 读音用系统 TTS。电视上不一定装了中文语音包，所以先探一下：
+     * 没有就把按钮改成提示，别让孩子按了没反应。
+     */
+    private void initTts() {
+        if (tts != null) {
+            return;
+        }
+        tts = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
+            @Override
+            public void onInit(int status) {
+                ttsReady = status == TextToSpeech.SUCCESS;
+                if (ttsReady) {
+                    int result = tts.setLanguage(Locale.CHINA);
+                    ttsChinese = result != TextToSpeech.LANG_MISSING_DATA
+                            && result != TextToSpeech.LANG_NOT_SUPPORTED;
+                }
+                Log.i(Config.TAG, "TTS 可用=" + ttsReady + ", 中文=" + ttsChinese);
+                if (speakButton == null) {
+                    return;
+                }
+                if (ttsReady && ttsChinese) {
+                    speakButton.setEnabled(true);
+                    speakButton.setText("🔊 听读音");
+                } else {
+                    speakButton.setEnabled(false);
+                    speakButton.setText("电视没有中文语音包");
+                }
+            }
+        });
+    }
+
+    private void speakWord() {
+        if (tts == null || !ttsReady || !ttsChinese) {
+            return;
+        }
+        String word = String.valueOf(gateWordView.getText());
+        if (word.isEmpty()) {
+            return;
+        }
+        Log.i(Config.TAG, "读一遍: " + word);
+        tts.speak(word, TextToSpeech.QUEUE_FLUSH, null, "word");
     }
 
     /** 认字页起来后按钮锁 N 秒: 让孩子先认真看/写一会, 时间到才能点确认 */
@@ -473,7 +575,7 @@ public class MainActivity extends Activity {
         return root;
     }
 
-    /** 认字页: 一个大字 + 一个按钮 */
+    /** 认字页: 左边笔顺动画, 右边大字 + 拼音/声调 + 笔画名, 下面一个按钮 */
     private View buildGateSection() {
         gateSection = new LinearLayout(this);
         gateSection.setOrientation(LinearLayout.VERTICAL);
@@ -484,11 +586,60 @@ public class MainActivity extends Activity {
         gateTitleView = buildText("今天要认的字", sp(26f), TITLE_COLOR, Gravity.CENTER);
         gateSection.addView(gateTitleView);
 
-        gateWordView = buildText("", sp(190f), MAIN_COLOR, Gravity.CENTER);
-        gateWordView.setPadding(0, Math.round(24 * uiScale), 0, Math.round(24 * uiScale));
-        gateSection.addView(gateWordView);
+        // 一行: [笔顺动画] [大字 / 拼音 / 笔画名 / 听读音]
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowParams.topMargin = Math.round(20 * uiScale);
+        row.setLayoutParams(rowParams);
+
+        gateStrokeView = new StrokeOrderView(this);
+        int panel = Math.round(330 * uiScale);
+        gateStrokeView.setLayoutParams(new LinearLayout.LayoutParams(panel, panel));
+        row.addView(gateStrokeView);
+
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setGravity(Gravity.CENTER_HORIZONTAL);
+        column.setPadding(Math.round(40 * uiScale), 0, 0, 0);
+        row.addView(column);
+
+        gateWordView = buildText("", sp(150f), MAIN_COLOR, Gravity.CENTER);
+        column.addView(gateWordView);
+
+        gatePinyinView = buildText("", sp(44f), TITLE_COLOR, Gravity.CENTER);
+        gatePinyinView.setPadding(0, Math.round(8 * uiScale), 0, Math.round(8 * uiScale));
+        column.addView(gatePinyinView);
+
+        gateStrokeNamesView = buildText("", sp(26f), PARAM_COLOR, Gravity.CENTER);
+        column.addView(gateStrokeNamesView);
+
+        speakButton = new Button(this);
+        speakButton.setText("🔊 听读音");
+        speakButton.setTextSize(sp(22f));
+        speakButton.setTextColor(0xFFE6EDF3);
+        speakButton.setBackground(gradient(0xFF2B3038, 0xFF454C56));
+        speakButton.setAllCaps(false);
+        speakButton.setFocusable(true);
+        speakButton.setEnabled(false);
+        speakButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                speakWord();
+            }
+        });
+        LinearLayout.LayoutParams speakParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        speakParams.topMargin = Math.round(16 * uiScale);
+        speakButton.setLayoutParams(speakParams);
+        column.addView(speakButton);
+
+        gateSection.addView(row);
 
         gateHintView = buildText("先认一认, 再写一写", sp(24f), PARAM_COLOR, Gravity.CENTER);
+        gateHintView.setPadding(0, Math.round(20 * uiScale), 0, 0);
         gateSection.addView(gateHintView);
 
         learnedButton = new Button(this);

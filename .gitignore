@@ -1,8 +1,2 @@
-target/
-node_modules/
 build/
-dist/
-.dart_tool/
-__pycache__/
-*.o
-*.tmp
+assets/hanzi/

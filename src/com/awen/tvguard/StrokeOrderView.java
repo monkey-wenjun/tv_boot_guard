@@ -1,0 +1,385 @@
+package com.awen.tvguard;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.os.SystemClock;
+import android.util.AttributeSet;
+import android.view.View;
+
+/**
+ * 笔顺动画：一笔一笔把字写出来，正在写的那一笔亮一点，写完停一下再来一遍。
+ *
+ * 数据是 makemeahanzi 的笔顺轮廓（1024×1024，y 轴向上）+ 每笔中线。当前笔画用
+ * 「沿中线推进的笔尖区域」去裁剪轮廓，看起来就是笔尖在写。
+ */
+public class StrokeOrderView extends View {
+
+    private static final float DATA = 1024f;      // 数据坐标系边长
+    private static final float BRUSH = 135f;      // 笔尖扫过的宽度（数据坐标）
+    private static final long TICK_MS = 33L;      // 帧间隔（电视上 30fps 够用，软渲染别太贪）
+    private static final long STROKE_MS = 460L;   // 一笔写多久
+    private static final long GAP_MS = 520L;      // 一笔写完停一下
+    private static final long LOOP_MS = 1800L;    // 整字写完停一下
+    private static final long START_MS = 800L;    // 刚切到这个字先空一下
+
+    private final Paint panelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint donePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint currentPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint brushPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path scratch = new Path();
+
+    private Path[] strokes = new Path[0];
+    private float[][][] medians = new float[0][][];
+    private String[] names = new String[0];
+    private int strokeCount;
+
+    private int index;
+    private float progress;
+    private long waitMs = START_MS;
+    private long lastTick;
+    private boolean ticking;
+
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            if (!ticking) {
+                return;
+            }
+            advance();
+            invalidate();
+            lastTick = SystemClock.uptimeMillis();
+            postDelayed(this, TICK_MS);
+        }
+    };
+
+    public StrokeOrderView(Context context) {
+        this(context, null);
+    }
+
+    public StrokeOrderView(Context context, AttributeSet attrs) {
+        super(context, attrs);
+        panelPaint.setColor(0xFF151B23);
+        donePaint.setColor(0xFF3C4756);            // 已经写过的笔画：暗
+        currentPaint.setColor(0xFF7FD1FF);         // 正在写的这一笔：亮
+        brushPaint.setStyle(Paint.Style.STROKE);
+        brushPaint.setStrokeWidth(BRUSH);
+        brushPaint.setStrokeCap(Paint.Cap.ROUND);
+        brushPaint.setStrokeJoin(Paint.Join.ROUND);
+        labelPaint.setColor(0xFF9FB3C8);
+        setLayerType(LAYER_TYPE_SOFTWARE, null);   // clipPath 在软件层最稳
+    }
+
+    /** 换字：把数据换成新字的，动画从头来 */
+    void setData(HanziData data) {
+        if (data == null) {
+            strokes = new Path[0];
+            medians = new float[0][][];
+            names = new String[0];
+            strokeCount = 0;
+        } else {
+            strokeCount = data.strokeCount();
+            strokes = new Path[strokeCount];
+            for (int i = 0; i < strokeCount; i++) {
+                strokes[i] = parsePath(data.paths[i]);
+            }
+            medians = data.medians;
+            names = data.strokeNames;
+        }
+        reset();
+        invalidate();
+    }
+
+    private void reset() {
+        index = 0;
+        progress = 0f;
+        waitMs = START_MS;
+        lastTick = SystemClock.uptimeMillis();
+        if (!ticking) {
+            ticking = true;
+            postDelayed(tick, TICK_MS);
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        ticking = false;
+        removeCallbacks(tick);
+        super.onDetachedFromWindow();
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (strokeCount > 0 && !ticking) {
+            ticking = true;
+            lastTick = SystemClock.uptimeMillis();
+            postDelayed(tick, TICK_MS);
+        }
+    }
+
+    private void advance() {
+        if (strokeCount == 0) {
+            return;
+        }
+        long now = SystemClock.uptimeMillis();
+        long dt = Math.max(0L, Math.min(120L, now - lastTick));
+        if (waitMs > 0) {
+            waitMs -= dt;
+            return;
+        }
+        progress += dt / (float) STROKE_MS;
+        if (progress >= 1f) {
+            progress = 0f;
+            index++;
+            if (index >= strokeCount) {
+                index = 0;
+                waitMs = LOOP_MS;
+            } else {
+                waitMs = GAP_MS;
+            }
+        }
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        float w = getWidth();
+        float h = getHeight();
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        float radius = Math.min(w, h) * 0.06f;
+        canvas.drawRoundRect(new RectF(0, 0, w, h), radius, radius, panelPaint);
+        if (strokeCount == 0) {
+            return;
+        }
+
+        float pad = Math.min(w, h) * 0.09f;
+        float side = Math.min(w, h) - 2 * pad;
+        float scale = side / DATA;
+        canvas.save();
+        canvas.translate((w - side) / 2f, (h - side) / 2f);
+        canvas.scale(scale, scale);
+        canvas.translate(0, DATA);
+        canvas.scale(1f, -1f);   // 数据是 y 轴向上
+        for (int i = 0; i < strokeCount; i++) {
+            if (i < index) {
+                canvas.drawPath(strokes[i], donePaint);
+            } else if (i == index) {
+                drawWriting(canvas, i);
+            }
+        }
+        canvas.restore();
+
+        // 面板左下角写「第 N 笔 · 名称」（跳过刚切换时的空档）
+        if (progress > 0f || index > 0) {
+            String name = index < names.length ? names[index] : "";
+            String text = "第 " + (index + 1) + " 笔" + (name.isEmpty() ? "" : " · " + name);
+            labelPaint.setTextSize(Math.min(w, h) * 0.075f);
+            float tx = Math.min(w, h) * 0.07f;
+            float ty = h - Math.min(w, h) * 0.06f;
+            canvas.drawText(text, tx, ty, labelPaint);
+        }
+    }
+
+    /** 当前这一笔：没写完就用「笔尖扫过的区域」裁一刀 */
+    private void drawWriting(Canvas canvas, int i) {
+        if (progress >= 1f || medians.length <= i || medians[i].length < 2) {
+            canvas.drawPath(strokes[i], currentPaint);
+            return;
+        }
+        Path guide = medianPath(medians[i], progress);
+        scratch.reset();
+        brushPaint.getFillPath(guide, scratch);
+        canvas.save();
+        canvas.clipPath(scratch);
+        canvas.drawPath(strokes[i], currentPaint);
+        canvas.restore();
+        // 笔尖：再点一下，让小孩看得出写到哪了
+        float[] tip = medianPoint(medians[i], progress);
+        canvas.drawCircle(tip[0], tip[1], BRUSH * 0.42f, currentPaint);
+    }
+
+    /** 中线走到 progress（0~1，按累计长度）处的点 */
+    private float[] medianPoint(float[][] median, float progress) {
+        float total = medianLength(median);
+        float target = total * Math.max(0f, Math.min(1f, progress));
+        float walked = 0f;
+        for (int i = 1; i < median.length; i++) {
+            float dx = median[i][0] - median[i - 1][0];
+            float dy = median[i][1] - median[i - 1][1];
+            float seg = (float) Math.hypot(dx, dy);
+            if (walked + seg >= target || i == median.length - 1) {
+                float t = seg <= 0f ? 0f : Math.max(0f, Math.min(1f, (target - walked) / seg));
+                return new float[]{median[i - 1][0] + dx * t, median[i - 1][1] + dy * t};
+            }
+            walked += seg;
+        }
+        return new float[]{median[median.length - 1][0], median[median.length - 1][1]};
+    }
+
+    private Path medianPath(float[][] median, float progress) {
+        Path path = new Path();
+        path.moveTo(median[0][0], median[0][1]);
+        float total = medianLength(median);
+        float target = total * Math.max(0f, Math.min(1f, progress));
+        float walked = 0f;
+        for (int i = 1; i < median.length; i++) {
+            float dx = median[i][0] - median[i - 1][0];
+            float dy = median[i][1] - median[i - 1][1];
+            float seg = (float) Math.hypot(dx, dy);
+            if (walked + seg <= target) {
+                path.lineTo(median[i][0], median[i][1]);
+                walked += seg;
+                continue;
+            }
+            float t = seg <= 0f ? 0f : Math.max(0f, Math.min(1f, (target - walked) / seg));
+            path.lineTo(median[i - 1][0] + dx * t, median[i - 1][1] + dy * t);
+            break;
+        }
+        return path;
+    }
+
+    private float medianLength(float[][] median) {
+        float total = 0f;
+        for (int i = 1; i < median.length; i++) {
+            total += (float) Math.hypot(median[i][0] - median[i - 1][0],
+                    median[i][1] - median[i - 1][1]);
+        }
+        return Math.max(1f, total);
+    }
+
+    /**
+     * SVG path → Android Path。笔顺数据只用到 M/L/Q/C/Z 这几个绝对命令，
+     * 顺手把相对命令和 H/V/S/T 也支持了，将来换数据源不用改这里。
+     */
+    static Path parsePath(String d) {
+        Path path = new Path();
+        if (d == null) {
+            return path;
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("([MLHVCQSTZmlhv cqstz])([^MLHVCQSTZmlhvcqstz]*)")
+                .matcher(d);
+        float cx = 0f, cy = 0f;      // 当前点
+        float sx = 0f, sy = 0f;      // 起点
+        while (m.find()) {
+            char cmd = m.group(1).charAt(0);
+            float[] v = numbers(m.group(2));
+            boolean rel = Character.isLowerCase(cmd);
+            char up = Character.toUpperCase(cmd);
+            // Z 不带参数，单独处理：塞进下面那个循环容易写出死循环
+            // （第一版就是这么把内存打爆的，跑 ParserTest 才抓到）
+            if (up == 'Z') {
+                path.close();
+                cx = sx;
+                cy = sy;
+                continue;
+            }
+            int i = 0;
+            int guard = 0;
+            while (i < v.length && guard++ < 4096) {
+                switch (up) {
+                    case 'M':
+                        if (i + 2 > v.length) {
+                            i = v.length;
+                            continue;
+                        }
+                        cx = rel ? cx + v[i] : v[i];
+                        cy = rel ? cy + v[i + 1] : v[i + 1];
+                        path.moveTo(cx, cy);
+                        sx = cx;
+                        sy = cy;
+                        i += 2;
+                        up = 'L';   // 后面跟的坐标按直线处理
+                        rel = false;
+                        continue;
+                    case 'L':
+                        if (i + 2 > v.length) {
+                            i = v.length;
+                            continue;
+                        }
+                        cx = rel ? cx + v[i] : v[i];
+                        cy = rel ? cy + v[i + 1] : v[i + 1];
+                        path.lineTo(cx, cy);
+                        i += 2;
+                        continue;
+                    case 'H':
+                        if (i + 1 > v.length) {
+                            i = v.length;
+                            continue;
+                        }
+                        cx = rel ? cx + v[i] : v[i];
+                        path.lineTo(cx, cy);
+                        i += 1;
+                        continue;
+                    case 'V':
+                        if (i + 1 > v.length) {
+                            i = v.length;
+                            continue;
+                        }
+                        cy = rel ? cy + v[i] : v[i];
+                        path.lineTo(cx, cy);
+                        i += 1;
+                        continue;
+                    case 'Q':
+                        if (i + 4 > v.length) {
+                            i = v.length;
+                            continue;
+                        }
+                        float qx = rel ? cx + v[i] : v[i];
+                        float qy = rel ? cy + v[i + 1] : v[i + 1];
+                        float ex = rel ? cx + v[i + 2] : v[i + 2];
+                        float ey = rel ? cy + v[i + 3] : v[i + 3];
+                        path.quadTo(qx, qy, ex, ey);
+                        cx = ex;
+                        cy = ey;
+                        i += 4;
+                        continue;
+                    case 'C':
+                        if (i + 6 > v.length) {
+                            i = v.length;
+                            continue;
+                        }
+                        float c1x = rel ? cx + v[i] : v[i];
+                        float c1y = rel ? cy + v[i + 1] : v[i + 1];
+                        float c2x = rel ? cx + v[i + 2] : v[i + 2];
+                        float c2y = rel ? cy + v[i + 3] : v[i + 3];
+                        float cex = rel ? cx + v[i + 4] : v[i + 4];
+                        float cey = rel ? cy + v[i + 5] : v[i + 5];
+                        path.cubicTo(c1x, c1y, c2x, c2y, cex, cey);
+                        cx = cex;
+                        cy = cey;
+                        i += 6;
+                        continue;
+                    default:
+                        // 数据里用不到的其他命令（S/T/A…）直接跳过，别死循环
+                        i = v.length;
+                        continue;
+                }
+            }
+        }
+        return path;
+    }
+
+    private static float[] numbers(String text) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("-?[0-9]*\\.?[0-9]+").matcher(text);
+        int count = 0;
+        while (m.find()) {
+            count++;
+        }
+        float[] out = new float[count];
+        m.reset();
+        int i = 0;
+        while (m.find()) {
+            out[i++] = Float.parseFloat(m.group());
+        }
+        return out;
+    }
+}
