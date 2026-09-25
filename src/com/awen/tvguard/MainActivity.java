@@ -93,6 +93,8 @@ public class MainActivity extends Activity {
     private String introPrompt = "";
     /** 接着念的笔画列表：「它的笔画是，撇点，撇，横…」（逗号分隔，念得慢） */
     private String strokePrompt = "";
+    /** 造句之后那句过渡：「接下来跟我一起学习下X字的笔画」 */
+    private String strokeIntroPrompt = "";
     /** 称呼：孩子的名字 + 小朋友（Config.WATCHER_NAME），没配名字就只有"小朋友" */
     private static String who() {
         String name = Config.WATCHER_NAME == null ? "" : Config.WATCHER_NAME.trim();
@@ -379,7 +381,7 @@ public class MainActivity extends Activity {
         gateHintView.setVisibility(View.VISIBLE);
         gateWordView.setText(word);
         // 两个字的话字号小一点, 免得顶出屏幕
-        gateWordView.setTextSize(sp(word.length() > 1 ? 110f : 150f));
+        gateWordView.setTextSize(sp(word.length() > 1 ? 96f : 130f));
         if (!alreadyShowing) {
             showHanziData(word);
         }
@@ -427,6 +429,7 @@ public class MainActivity extends Activity {
         // 依次念：引导语 → 造句引子 + 例句 → 鼓励，然后直接开始写（边写边念笔名）
         introPrompt = who() + "，今天我们要认的字是" + word + "，跟着我念三遍，" + word + "，" + word
                 + "，" + word + "。";
+        strokeIntroPrompt = "接下来跟我一起学习下" + word + "字的笔画";
         loadSentence(word);
         Log.i(Config.TAG, "认字数据: " + word + " " + data.pinyin + " "
                 + HanziData.toneName(data.tone) + " / " + data.strokeCount() + " 画");
@@ -465,7 +468,7 @@ public class MainActivity extends Activity {
                     @Override
                     public void run() {
                         android.text.SpannableString spannable =
-                                new android.text.SpannableString("例句　" + sentence);
+                                new android.text.SpannableString("例句：" + sentence);
                         int at = sentence.indexOf(word);
                         if (at >= 0) {
                             spannable.setSpan(new android.text.style.ForegroundColorSpan(0xFFFF7B72),
@@ -489,8 +492,8 @@ public class MainActivity extends Activity {
         final String spoken = sentence == null ? "" : sentence;
         // 例句前面加一句引子，合成成一段（缓存键就是这段文本）
         final String sentPrompt = spoken.isEmpty()
-                ? "" : "接下来跟我一起学用" + word + "造句子吧。" + spoken;
-        playSequence(new String[]{introPrompt, sentPrompt}, 0,
+                ? "" : "接下来跟我一起学用" + word + "造句子吧：" + spoken + "。";
+        playSequence(new String[]{introPrompt, sentPrompt, strokeIntroPrompt}, 0,
                 new Runnable() {
                     @Override
                     public void run() {
@@ -673,6 +676,24 @@ public class MainActivity extends Activity {
     }
 
     /** 孩子点了"我学会啦": 记下来, 然后才去开哔哩哔哩 */
+    /** 认字闯关的请求码 */
+    private static final int REQUEST_QUIZ = 1001;
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_QUIZ) {
+            return;
+        }
+        if (resultCode == RESULT_OK) {
+            int stars = data == null ? 0 : data.getIntExtra("stars", 0);
+            Log.i(Config.TAG, "闯关通过（星星 " + stars + "），放行去看电视");
+            onLearned();
+        } else {
+            Log.i(Config.TAG, "闯关没过（或被打断），留在认字页");
+        }
+    }
+
     private void onLearned() {
         StudyWords.markLearned(this);
         StudyWords.clearGate(this);
@@ -747,7 +768,7 @@ public class MainActivity extends Activity {
         row.setLayoutParams(rowParams);
 
         gateStrokeView = new StrokeOrderView(this);
-        int panel = Math.round(235 * uiScale);
+        int panel = Math.round(195 * uiScale);
         gateStrokeView.setLayoutParams(new LinearLayout.LayoutParams(panel, panel));
         // 每开始写一笔就念一下笔名（横/撇/竖…）—— 音频走服务端 TTS，
         // 按"名字"缓存，二十来个笔名只合成一次，以后都是本地文件复用
@@ -771,17 +792,17 @@ public class MainActivity extends Activity {
         column.setPadding(Math.round(40 * uiScale), 0, 0, 0);
         row.addView(column);
 
-        gateWordView = buildText("", sp(110f), MAIN_COLOR, Gravity.CENTER);
+        gateWordView = buildText("", sp(96f), MAIN_COLOR, Gravity.CENTER);
         column.addView(gateWordView);
 
-        gatePinyinView = buildText("", sp(32f), TITLE_COLOR, Gravity.CENTER);
+        gatePinyinView = buildText("", sp(28f), TITLE_COLOR, Gravity.CENTER);
         gatePinyinView.setPadding(0, Math.round(8 * uiScale), 0, Math.round(8 * uiScale));
         column.addView(gatePinyinView);
 
-        gateStrokeNamesView = buildText("", sp(20f), PARAM_COLOR, Gravity.CENTER);
+        gateStrokeNamesView = buildText("", sp(18f), PARAM_COLOR, Gravity.CENTER);
         column.addView(gateStrokeNamesView);
 
-        gateSentenceView = buildText("", sp(24f), 0xFFFFD166, Gravity.CENTER);
+        gateSentenceView = buildText("", sp(22f), 0xFFFFD166, Gravity.CENTER);
         gateSentenceView.setPadding(0, Math.round(10 * uiScale), 0, 0);
 
         speakButton = new Button(this);
@@ -826,7 +847,15 @@ public class MainActivity extends Activity {
         learnedButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
-                onLearned();
+                // 先闯关：认完、写完，再考三题（听音选字 / 看字选拼音），过了才放行
+                Intent quiz = new Intent(MainActivity.this, StudyQuizActivity.class);
+                quiz.putExtra(StudyQuizActivity.EXTRA_WORD, String.valueOf(gateWordView.getText()));
+                try {
+                    startActivityForResult(quiz, REQUEST_QUIZ);
+                } catch (Throwable t) {
+                    Log.w(Config.TAG, "打开闯关失败，直接放行", t);
+                    onLearned();
+                }
             }
         });
         LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(

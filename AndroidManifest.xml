@@ -57,6 +57,12 @@
             </intent-filter>
         </activity>
 
+        <!-- 认字闯关: 认完写完再考三题（听音选字 / 看字选拼音），过了才放行 -->
+        <activity
+            android:name=".StudyQuizActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
+
         <!-- 到点提示页: 全屏一句话, 没有按钮 -->
         <activity
             android:name=".NoticeActivity"

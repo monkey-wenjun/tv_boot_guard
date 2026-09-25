@@ -41,6 +41,8 @@ public class PreviewActivity extends Activity {
     private String introPrompt = "";
     /** 接着念的笔画列表（逗号分隔，念得慢） */
     private String strokePrompt = "";
+    /** 造句之后那句过渡 */
+    private String strokeIntroPrompt = "";
     /** 称呼：孩子的名字 + 小朋友，没配名字就只有"小朋友" */
     private static String who() {
         String name = Config.WATCHER_NAME == null ? "" : Config.WATCHER_NAME.trim();
@@ -179,6 +181,7 @@ public class PreviewActivity extends Activity {
         }
         introPrompt = who() + "，今天我们要认的字是" + word + "，跟着我念三遍，" + word + "，" + word
                 + "，" + word + "。";
+        strokeIntroPrompt = "接下来跟我一起学习下" + word + "字的笔画";
         namesView.setText(names.toString());
         Log.i(Config.TAG, "预览: " + word + " " + data.pinyin + " / " + data.strokeCount() + " 画");
         // 顺序同电视：先读字 → 再读例句 → 最后才开始写（边写边念笔名，3 遍后停）
@@ -190,7 +193,7 @@ public class PreviewActivity extends Activity {
                     @Override
                     public void run() {
                         if (sentence != null && !sentence.isEmpty()) {
-                            android.text.SpannableString sp = new android.text.SpannableString("例句　" + sentence);
+                            android.text.SpannableString sp = new android.text.SpannableString("例句：" + sentence);
                             int at = sentence.indexOf(word);
                             if (at >= 0) {
                                 sp.setSpan(new android.text.style.ForegroundColorSpan(0xFFFF7B72),
@@ -209,8 +212,8 @@ public class PreviewActivity extends Activity {
                             public void run() {
                                 // 不再单独念字：引导语里已经含"今天要认的字是X，跟着我念三遍…"
                                 final String sentPrompt = sentenceText.isEmpty()
-                                        ? "" : "接下来跟我一起学用" + word + "造句子吧。" + sentenceText;
-                                playSequence(new String[]{introPrompt, sentPrompt},
+                                        ? "" : "接下来跟我一起学用" + word + "造句子吧：" + sentenceText + "。";
+                                playSequence(new String[]{introPrompt, sentPrompt, strokeIntroPrompt},
                                         0, new Runnable() {
                                             @Override
                                             public void run() {

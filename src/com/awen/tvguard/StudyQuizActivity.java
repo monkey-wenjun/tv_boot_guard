@@ -1,0 +1,303 @@
+package com.awen.tvguard;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
+
+/**
+ * 认字闯关：认完、写完，再考三题，看看"到底认不认识"。
+ *
+ * 两道维度来回换：
+ *   ① 听音选字（童声念这个字 → 在 4 个字里挑）
+ *   ② 看字选拼音（大字 → 在 4 个拼音里挑，专考声调）
+ *   ③ 再听音选字（换一批干扰字，防"看着像就蒙"）
+ *
+ * 遥控器只用 左右 + OK：4 个选项横向排，选中高亮，OK 判定。
+ * 3 题里**首次就答对 ≥ 2 题**才算过 → 回传 RESULT_OK 放行；否则换一批题重来。
+ */
+public class StudyQuizActivity extends Activity {
+
+    public static final String EXTRA_WORD = "word";
+
+    private static final int TOTAL = 3;
+    private static final int PASS = 2;
+    /** 干扰字池：常用字，够凑 4 选 1 */
+    private static final String POOL =
+            "一二三四五六七八九十百千万人口手足目耳鼻头心牙舌力毛皮日月水火山石田土天云风雨雪电"
+                    + "上下左右前后里外中大小多少高长短远近早晚白黑红黄蓝绿灰紫猫狗鸟鱼虫马牛羊鸡鸭兔"
+                    + "走跑跳飞看听说读写画玩吃喝睡起坐站拿放开去回答学习书笔纸门窗桌椅床衣帽鞋";
+
+    private static final String[] PROMPT_LISTEN = {"听一听，哪个是它？", "再听一遍，哪个是它？"};
+    private static final String PROMPT_PINYIN = "这个字怎么念？";
+    private static final String SAY_RIGHT = "答对啦，真棒！";
+    private static final String SAY_WRONG = "再想想，别急。";
+    private static final String SAY_PASS = "太厉害了，今天的电视解锁啦！";
+    private static final String SAY_RETRY = "再来一次吧。";
+
+    private String word;
+    private HanziData data;
+    private final Random random = new Random();
+
+    private TextView progressView;
+    private TextView promptView;
+    private TextView feedbackView;
+    private LinearLayout optionsRow;
+
+    private int index;
+    private int stars;
+    private boolean answered;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        word = getIntent().getStringExtra(EXTRA_WORD);
+        if (word == null || word.isEmpty()) {
+            word = "一";
+        }
+        data = HanziData.load(this, word);
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF0D1117));
+        setContentView(buildUi());
+        startRound();
+    }
+
+    private View buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setBackgroundColor(0xFF0D1117);
+        root.setPadding(80, 70, 80, 60);
+
+        root.addView(text("认字闯关", 28, 0xFF58A6FF, Gravity.CENTER));
+        progressView = text("", 26, 0xFFFFD166, Gravity.CENTER);
+        progressView.setPadding(0, 30, 0, 20);
+        root.addView(progressView);
+        promptView = text("", 40, 0xFFE6EDF3, Gravity.CENTER);
+        promptView.setPadding(0, 20, 0, 40);
+        root.addView(promptView);
+
+        optionsRow = new LinearLayout(this);
+        optionsRow.setOrientation(LinearLayout.HORIZONTAL);
+        optionsRow.setGravity(Gravity.CENTER);
+        root.addView(optionsRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        feedbackView = text("", 30, 0xFF9FB3C8, Gravity.CENTER);
+        feedbackView.setPadding(0, 50, 0, 0);
+        root.addView(feedbackView);
+        root.addView(text("遥控器：左右选择，按 OK 确认", 18, 0xFF7D8590, Gravity.CENTER));
+        return root;
+    }
+
+    // ── 出题 ──────────────────────────────────────────────────────────
+
+    private void startRound() {
+        index = 0;
+        stars = 0;
+        showQuestion();
+    }
+
+    private void showQuestion() {
+        answered = false;
+        feedbackView.setText("");
+        progressView.setText("第 " + (index + 1) + " 题 / 共 " + TOTAL + " 题　" + starText());
+        optionsRow.removeAllViews();
+
+        List<String> options;
+        String correct;
+        if (index == 1 && data != null && !data.pinyin.isEmpty()) {
+            // ② 看字选拼音：干扰项是同一个音节的其它声调
+            promptView.setText("「" + word + "」　" + PROMPT_PINYIN);
+            speak(PROMPT_PINYIN);
+            correct = data.pinyin;
+            options = new ArrayList<>(toneVariants(correct));
+            while (options.size() < 4) {
+                options.add(correct);
+            }
+        } else {
+            // ① ③ 听音选字：童声念这个字，在 4 个字里挑
+            promptView.setText(PROMPT_LISTEN[index == 0 ? 0 : 1]);
+            speak(word);
+            correct = word;
+            options = new ArrayList<>();
+            options.add(word);
+            while (options.size() < 4) {
+                char c = POOL.charAt(random.nextInt(POOL.length()));
+                if (!options.contains(String.valueOf(c))) {
+                    options.add(String.valueOf(c));
+                }
+            }
+        }
+        Collections.shuffle(options, random);
+        for (final String option : options) {
+            optionsRow.addView(optionButton(option, option.equals(correct)));
+        }
+        // 先让第一个选项拿到焦点，遥控器一按左右就能换
+        if (optionsRow.getChildCount() > 0) {
+            optionsRow.getChildAt(0).requestFocus();
+        }
+    }
+
+    private Button optionButton(final String label, final boolean correct) {
+        final Button button = new Button(this);
+        button.setText(label);
+        button.setTextSize(label.length() > 2 ? 40 : 110);
+        button.setAllCaps(false);
+        button.setTextColor(0xFFE6EDF3);
+        button.setBackground(gradient(0xFF2B3038, 0xFF454C56));
+        button.setFocusable(true);
+        button.setPadding(40, 20, 40, 20);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.leftMargin = 24;
+        params.rightMargin = 24;
+        button.setLayoutParams(params);
+        button.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                if (answered) {
+                    return;
+                }
+                if (correct) {
+                    answered = true;
+                    stars++;
+                    button.setBackground(gradient(0xFF1F883D, 0xFF3FD06A));
+                    feedbackView.setTextColor(0xFF3FD06A);
+                    feedbackView.setText("答对啦 ★");
+                    speak(SAY_RIGHT);
+                    optionsRow.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            next();
+                        }
+                    }, 1800);
+                } else {
+                    // 答错不判死：标红、给提示，可以继续选（这颗星就拿不到了）
+                    button.setBackground(gradient(0xFF8B2C2C, 0xFFF85149));
+                    feedbackView.setTextColor(0xFFF85149);
+                    feedbackView.setText("再想想～");
+                    speak(SAY_WRONG);
+                }
+            }
+        });
+        return button;
+    }
+
+    private void next() {
+        index++;
+        if (index >= TOTAL) {
+            finishRound();
+        } else {
+            showQuestion();
+        }
+    }
+
+    private void finishRound() {
+        progressView.setText("闯关结束　" + starText());
+        if (stars >= PASS) {
+            feedbackView.setTextColor(0xFF3FD06A);
+            feedbackView.setText("通过啦！去看电视吧");
+            speak(SAY_PASS);
+            optionsRow.removeAllViews();
+            setResult(RESULT_OK, new Intent().putExtra("stars", stars));
+            optionsRow.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    finish();
+                }
+            }, 2500);
+        } else {
+            feedbackView.setTextColor(0xFFFFD166);
+            feedbackView.setText("差一点点，换一批题再来");
+            speak(SAY_RETRY);
+            optionsRow.removeAllViews();
+            optionsRow.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    startRound();
+                }
+            }, 2500);
+        }
+    }
+
+    // ── 小工具 ────────────────────────────────────────────────────────
+
+    private String starText() {
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < TOTAL; i++) {
+            builder.append(i < stars ? "★" : "☆");
+        }
+        return builder.toString();
+    }
+
+    /** 把正确拼音的声调换成其它三个声调（qiān → qián/qiǎn/qiàn） */
+    private List<String> toneVariants(String pinyin) {
+        final String[] groups = {"āáǎàa", "ēéěèe", "īíǐìi", "ōóǒòo", "ūúǔùu", "ǖǘǚǜü"};
+        List<String> out = new ArrayList<>();
+        for (String group : groups) {
+            for (int i = 0; i < group.length(); i++) {
+                if (pinyin.indexOf(group.charAt(i)) >= 0) {
+                    for (int j = 0; j < group.length(); j++) {
+                        String variant = pinyin.replace(group.charAt(i), group.charAt(j));
+                        if (!variant.equals(pinyin) && !out.contains(variant)) {
+                            out.add(variant);
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+        Collections.shuffle(out, random);
+        List<String> picked = new ArrayList<>();
+        for (String variant : out) {
+            if (picked.size() >= 3) {
+                break;
+            }
+            picked.add(variant);
+        }
+        return picked;
+    }
+
+    /** 题目和反馈都用童声（走服务端缓存，同一句只合成一次） */
+    private void speak(final String text) {
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        Log.i(Config.TAG, "闯关语音: " + text);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                HanziVoice.play(StudyQuizActivity.this, text, null);
+            }
+        }, "quiz-voice").start();
+    }
+
+    private TextView text(String content, float sizeSp, int color, int gravity) {
+        TextView view = new TextView(this);
+        view.setText(content);
+        view.setTextSize(sizeSp);
+        view.setTextColor(color);
+        view.setGravity(gravity);
+        return view;
+    }
+
+    private GradientDrawable gradient(int fromColor, int toColor) {
+        GradientDrawable drawable = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT, new int[]{fromColor, toColor});
+        drawable.setCornerRadius(28f);
+        return drawable;
+    }
+}
