@@ -93,7 +93,7 @@ func (v *voiceStore) resourceFor(speaker string) string {
 	if v.ttsRes != "" {
 		return v.ttsRes
 	}
-	if strings.Contains(speaker, "_moon_") {
+	if strings.Contains(speaker, "_moon_") || strings.Contains(speaker, "_mars_") {
 		return "volc.service_type.10029"
 	}
 	return "seed-tts-2.0"
