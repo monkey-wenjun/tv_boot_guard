@@ -39,6 +39,8 @@ echo "[2/5] javac"
     -bootclasspath "$ANDROID_JAR" -cp "$ANDROID_JAR" \
     -d "$BUILD_DIR/classes" \
     "$PROJECT_DIR/src/com/awen/tvguard/Config.java" \
+    "$PROJECT_DIR/src/com/awen/tvguard/Prefs.java" \
+    "$PROJECT_DIR/src/com/awen/tvguard/HanziVoice.java" \
     "$PROJECT_DIR/src/com/awen/tvguard/HanziData.java" \
     "$PROJECT_DIR/src/com/awen/tvguard/StrokeOrderView.java" \
     "$HERE/src/com/awen/tvguard/PreviewActivity.java"

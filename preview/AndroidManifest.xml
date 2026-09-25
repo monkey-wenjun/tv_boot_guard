@@ -11,6 +11,8 @@
     <application
         android:label="@string/preview_app_name"
         android:allowBackup="false"
+        android:debuggable="true"
+        android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.DeviceDefault.DayNight">
         <activity
             android:name="com.awen.tvguard.PreviewActivity"

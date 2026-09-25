@@ -387,6 +387,14 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		// 先翻篇: 跨天换字/手动指定过期都在这里处理, 字变了版本号会自增
 		data := s.store.rollover()
+		// 顺手把今天这个字的例句预热掉：大模型要 3~8 秒，等客户端来问时才现算就会超时
+		// （手机上就踩到了：字读到了、句子没读）。这里每次拉配置都试一下，
+		// sentence() 命中缓存就直接返回，只有第一次真去调大模型。
+		if word, _ := effectiveWord(&data, todayStr(time.Now())); word != "" {
+			go func(w string) {
+				_, _ = s.voice.sentence(w)
+			}(word)
+		}
 		if wantsText(r) {
 			writeText(w, configLines(data))
 			return

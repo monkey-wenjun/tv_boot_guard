@@ -30,6 +30,7 @@ public class PreviewActivity extends Activity {
     private TextView wordView;
     private TextView pinyinView;
     private TextView namesView;
+    private TextView sentenceView;
     private Button speakButton;
 
     private int index;
@@ -64,6 +65,21 @@ public class PreviewActivity extends Activity {
         LinearLayout.LayoutParams panelParams = new LinearLayout.LayoutParams(side, side);
         panelParams.topMargin = dp(18);
         strokeView.setLayoutParams(panelParams);
+        // 和电视上一样：每写一笔念一次笔名（音频走服务端，按名字缓存）
+        strokeView.setListener(new StrokeOrderView.Listener() {
+            @Override
+            public void onStrokeStart(int index, String name) {
+                if (name == null || name.isEmpty() || HanziVoice.introPlaying()) {
+                    return;
+                }
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        HanziVoice.play(PreviewActivity.this, name, null);
+                    }
+                }, "stroke-name").start();
+            }
+        });
         root.addView(strokeView);
 
         wordView = text("", 96, 0xFFE6EDF3);
@@ -76,6 +92,10 @@ public class PreviewActivity extends Activity {
         namesView = text("", 16, 0xFF9FB3C8);
         namesView.setGravity(Gravity.CENTER);
         root.addView(namesView);
+
+        sentenceView = text("", 18, 0xFFFFD166);
+        sentenceView.setPadding(0, dp(8), 0, 0);
+        root.addView(sentenceView);
 
         speakButton = new Button(this);
         speakButton.setText("🔊 听读音");
@@ -90,7 +110,7 @@ public class PreviewActivity extends Activity {
         speakButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                speak();
+                show(index);   // 重来一遍：字 → 例句 → 再写 3 遍
             }
         });
         root.addView(speakButton);
@@ -120,7 +140,7 @@ public class PreviewActivity extends Activity {
 
     private void show(int next) {
         index = ((next % SAMPLE.length()) + SAMPLE.length()) % SAMPLE.length();
-        String word = String.valueOf(SAMPLE.charAt(index));
+        final String word = String.valueOf(SAMPLE.charAt(index));
         wordView.setText(word);
         HanziData data = HanziData.load(this, word);
         strokeView.setData(data);
@@ -136,7 +156,42 @@ public class PreviewActivity extends Activity {
         }
         namesView.setText(names.toString());
         Log.i(Config.TAG, "预览: " + word + " " + data.pinyin + " / " + data.strokeCount() + " 画");
-        speak();
+        // 顺序同电视：先读字 → 再读例句 → 最后才开始写（边写边念笔名，3 遍后停）
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String sentence = HanziVoice.sentence(PreviewActivity.this, word);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (sentence != null && !sentence.isEmpty()) {
+                            android.text.SpannableString sp = new android.text.SpannableString("例句　" + sentence);
+                            int at = sentence.indexOf(word);
+                            if (at >= 0) {
+                                sp.setSpan(new android.text.style.ForegroundColorSpan(0xFFFF7B72),
+                                        at + 3, at + 3 + word.length(),
+                                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                            }
+                            sentenceView.setText(sp);
+                        } else {
+                            sentenceView.setText("");
+                        }
+                        HanziVoice.play(PreviewActivity.this, word,
+                                sentence == null ? "" : sentence, new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        runOnUiThread(new Runnable() {
+                                            @Override
+                                            public void run() {
+                                                strokeView.start();
+                                            }
+                                        });
+                                    }
+                                });
+                    }
+                });
+            }
+        }, "preview-intro").start();
     }
 
     private void initTts() {
@@ -150,13 +205,9 @@ public class PreviewActivity extends Activity {
                             && result != TextToSpeech.LANG_NOT_SUPPORTED;
                 }
                 Log.i(Config.TAG, "预览 TTS 可用=" + ttsReady + ", 中文=" + ttsChinese);
-                if (ttsReady && ttsChinese) {
-                    speakButton.setEnabled(true);
-                    speakButton.setText("🔊 听读音");
-                } else {
-                    speakButton.setEnabled(false);
-                    speakButton.setText("本机没有中文语音包");
-                }
+                // 读音走服务端（童声），系统有没有语音包都不影响这个按钮
+                speakButton.setEnabled(true);
+                speakButton.setText("🔊 听读音（重来一遍）");
             }
         });
     }

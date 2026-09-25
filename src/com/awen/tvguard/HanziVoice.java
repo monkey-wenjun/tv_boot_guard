@@ -22,12 +22,55 @@ import java.net.URLEncoder;
 final class HanziVoice {
 
     private static final int TIMEOUT_MS = 8000;
+    /** 造句要等大模型，给它宽松点（首次冷启动可能 3~8 秒） */
+    private static final int SENTENCE_TIMEOUT_MS = 25000;
     private static MediaPlayer player;
     /** intro（字 + 例句）正在播：这期间不许笔名来抢播放器 */
     private static volatile boolean introPlaying;
 
     static boolean introPlaying() {
         return introPlaying;
+    }
+
+    /**
+     * 取这个字的例句（服务端 /api/sentence，format=text 那套约定）。
+     * 没配服务器/取不到就返回空串，认字页照常显示字与笔顺。
+     */
+    static String sentence(Context context, String word) {
+        String base = Prefs.cloudUrl(context);
+        String token = Prefs.cloudToken(context);
+        if (base == null || base.isEmpty() || token == null || token.isEmpty()
+                || word == null || word.isEmpty()) {
+            return "";
+        }
+        HttpURLConnection connection = null;
+        try {
+            String url = base.replaceAll("/+$", "") + "/api/sentence?format=text&w="
+                    + URLEncoder.encode(word, "UTF-8");
+            connection = (HttpURLConnection) new URL(url).openConnection();
+            connection.setConnectTimeout(TIMEOUT_MS);
+            connection.setReadTimeout(SENTENCE_TIMEOUT_MS);
+            connection.setRequestProperty("X-TvGuard-Token", token);
+            if (connection.getResponseCode() != 200) {
+                return "";
+            }
+            try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(connection.getInputStream(), "UTF-8"))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    if (line.startsWith("sentence=")) {
+                        return line.substring("sentence=".length()).trim();
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            Log.i(Config.TAG, "取造句失败: " + t);
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+        return "";
     }
 
     /** 先读这个字，再读整句（句子为空就只读字） */
