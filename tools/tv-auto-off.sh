@@ -45,6 +45,8 @@ LOG_MAX_BYTES=524288
 # 关机后多久内不重新计时(秒): 防止待机时 adb 仍连着导致连环关机
 REARM_GRACE=600
 PROBE_TIMEOUT=15
+# 关机确认: adb 连续离线这么多秒才算真关掉(单次连不上也可能只是 Wi-Fi 抖一下)
+OFFLINE_CONFIRM=30
 
 MODE="${1:-run}"
 
@@ -150,21 +152,66 @@ probe() {
     esac
 }
 
+# 关机后的状态判定(比 probe 严格: 单次连不上不算数, 免得 Wi-Fi 抖一下被当成关机成功)
+#   asleep —— adb 连着但系统已休眠: 确定关了
+#   gone   —— adb 这次连不上, 由调用方累计时长后再判定
+#   awake  —— 还亮着
+shutdown_check() {
+    local addr wake
+    addr=$(resolve_addr)
+    if [ "$(adb_do -s "$addr" get-state)" != "device" ]; then
+        echo gone
+        return
+    fi
+    wake=$(adb_do -s "$addr" shell dumpsys power \
+           | sed -n 's/^ *mWakefulness=\([A-Za-z][A-Za-z]*\).*/\1/p' | head -1)
+    case "$wake" in
+        Asleep|Dozing) echo asleep ;;
+        *)             echo awake  ;;
+    esac
+}
+
 power_off() {
-    local why="${1:-定时}" method i
+    local why="${1:-定时}" method i state gone_for
     if [ "$DRY_RUN" = "1" ]; then
-        log "[dry-run] $why 触发关机, 已跳过实际执行"
+        log "[dry-run] $why 触发关机, 四种方式都跳过"
         return 0
     fi
-    for method in "svc power shutdown" "hsshutdown" "reboot -p"; do
+    # 关机手段按实测有效性排序(2026-09-26 定稿):
+    #   1. VIDAA 中间件广播 —— 这台电视上唯一确实有效的入口: 宿主 com.jamdeo.tv.service
+    #      是 system uid 且持有 android.permission.SHUTDOWN, 接收器 exported 不校验权限。
+    #      看护 app 走的就是这条(见 src/com/awen/tvguard/Shutdowner.java)。
+    #   2. 海信息屏 Activity —— 兜底, 只灭屏。
+    #   3. reboot -p / input keyevent 26 —— shell 身份常常没权限, 仅作最后尝试。
+    # 已删掉的两种(实测稳定无效, 详见 README「关机」一节):
+    #   svc power shutdown —— com.android.shell 没被授予 android.permission.SHUTDOWN;
+    #   hsshutdown         —— 它读 sys.power.mode, 该属性为空时直接 "Invalid power down mode"。
+    for method in \
+        "am broadcast -a com.jamdeo.intent.CAN_TV_API_SHUTDOWN -p com.jamdeo.tv.service" \
+        "am start -a com.hisense.action.SCREEN_SHUTDOWN" \
+        "reboot -p" \
+        "input keyevent 26"
+    do
         log "$why 关机: 尝试 $method"
         adb_do -s "${TARGET:-$TV_ADDR}" shell $method >/dev/null
-        for i in 1 2 3 4 5; do
+        gone_for=0
+        for i in 1 2 3 4 5 6; do
             sleep 5
-            if [ "$(probe)" = "off" ]; then
-                log "$why 关机成功 (方式: $method)"
-                return 0
-            fi
+            state=$(shutdown_check)
+            case "$state" in
+                asleep)
+                    log "$why 关机成功 (方式: $method, 电视已休眠)"
+                    return 0
+                    ;;
+                gone)
+                    gone_for=$(( gone_for + 5 ))
+                    if [ "$gone_for" -ge "$OFFLINE_CONFIRM" ]; then
+                        log "$why 关机成功 (方式: $method, adb 已离线 ${gone_for} 秒)"
+                        return 0
+                    fi
+                    ;;
+                *) gone_for=0 ;;
+            esac
         done
         log "$why 关机: $method 没有生效, 换下一种"
     done

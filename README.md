@@ -274,7 +274,14 @@ ROM 的唤醒首屏才把看护页拉起来。**暂停这两条 = 冷启动必�
   试跑不关机: `TV_DRY_RUN=1 ./tv_auto_off.sh run`; 立刻关: `./tv_auto_off.sh off-now`。
 
 > 注意: 这个脚本和看护 app 都记"单次/当日", 谁都可能先到点 —— 谁先到谁关,
-> 关机用 `svc power shutdown`(待机), 所以是幂等的。
+> 关机走 VIDAA 中间件广播(待机), 幂等, 重复发没有额外副作用。
+>
+> 2026-09-26 修过一次: 原先发的是 `svc power shutdown` / 裸 `hsshutdown` / `reboot -p`,
+> 三种在这台电视上都不生效 —— shell 没被授予 `android.permission.SHUTDOWN`(svc 必失败),
+> `hsshutdown` 读的是空属性 `sys.power.mode`(直接 "Invalid power down mode"),
+> `reboot -p` 时好时坏; 而且脚本把"adb 连不上"当成"已关机", 一次 Wi-Fi 抖动就误报成功。
+> 现在按「中间件广播 → 海信息屏 → `reboot -p` → `input keyevent 26`」降级重试, 且要
+> "adb 连着但系统已休眠"或"连续离线 30 秒"才算成功。
 
 ## 移除开机广告
 
