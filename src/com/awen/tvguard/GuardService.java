@@ -8,6 +8,9 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.PixelFormat;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
@@ -16,6 +19,12 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.WindowManager;
+import android.widget.TextView;
+
+import java.util.Locale;
 
 /**
  * 常驻前台服务: 电视处于唤醒态时累计开机时长, 到达阈值后逐级尝试关机。
@@ -55,6 +64,13 @@ public class GuardService extends Service {
     private static final long MAX_TICK_GAP_MS = Config.TICK_INTERVAL_MS * 3;
     /** 没声音连续这么久, 就认为这一集播完了 */
     private static final long SILENCE_GRACE_MS = 20_000L;
+    /** 右上角计时角标的刷新间隔 */
+    private static final long TIMER_REFRESH_MS = 1000L;
+    /** 角标底板颜色: 只要一点点黑底, 主要靠文字阴影在视频画面上站住 */
+    private static final int TIMER_BADGE_BG = 0x33000000;
+    /** 角标字号与圆角, 想再大/再圆就改这两个数 */
+    private static final float TIMER_BADGE_TEXT_SP = 16f;
+    private static final int TIMER_BADGE_RADIUS_DP = 12;
     /** 等一集最多等这么久, 免得一直看下去 */
     private static final long EPISODE_GRACE_MAX_MS = 20 * 60_000L;
     /**
@@ -80,6 +96,7 @@ public class GuardService extends Service {
         public void run() {
             rearmJobsIfDue();
             checkTimer();
+            updateTimerBadge();
             handler.postDelayed(this, Config.TICK_INTERVAL_MS);
         }
     };
@@ -109,6 +126,21 @@ public class GuardService extends Service {
             }
             showCountdownNotice();
             handler.postDelayed(this, COUNTDOWN_STEP_MS);
+        }
+    };
+    /** 右上角计时角标: 在放视频的时候显示"还能看 M:SS" */
+    private WindowManager timerWindowManager;
+    private TextView timerBadge;
+    private boolean timerBadgeWanted = false;
+    /** 角标每秒刷一次, 和 5 秒的 tick 解耦, 倒计时才走得准 */
+    private final Runnable timerRefresh = new Runnable() {
+        @Override
+        public void run() {
+            if (timerBadge == null) {
+                return;
+            }
+            timerBadge.setText(timerText());
+            handler.postDelayed(this, TIMER_REFRESH_MS);
         }
     };
     /** 正在播视频(有声音) */
@@ -221,6 +253,7 @@ public class GuardService extends Service {
 
     @Override
     public void onDestroy() {
+        removeTimerBadge();
         handler.removeCallbacksAndMessages(null);
         RemoteConfigServer.get().stop();
         super.onDestroy();
@@ -721,6 +754,135 @@ public class GuardService extends Service {
     private boolean isInteractive() {
         PowerManager powerManager = getSystemService(PowerManager.class);
         return powerManager != null && powerManager.isInteractive();
+    }
+
+    /**
+     * 右上角计时角标: 孩子在看的时候显示还能看多久。
+     *
+     * 只在"计时正在走"的时候挂出来 —— 认字页、桌面、设置界面都不显示;
+     * 开关由 5 秒的 tick 决定, 秒数由角标自己的 1 秒定时器刷。
+     */
+    private void updateTimerBadge() {
+        setTimerBadgeVisible(countingSince != 0 && !shuttingDown);
+    }
+
+    private void setTimerBadgeVisible(boolean visible) {
+        // 状态没变就不动 WindowManager; 但"该显示而上一次没挂上"(appop 被复位过)
+        // 会在下一次 tick 重试, 否则角标会一直不出现
+        if (visible == timerBadgeWanted && (!visible || timerBadge != null)) {
+            return;
+        }
+        timerBadgeWanted = visible;
+        if (visible) {
+            addTimerBadge();
+        } else {
+            removeTimerBadge();
+        }
+    }
+
+    private void addTimerBadge() {
+        if (timerBadge != null) {
+            return;
+        }
+        WindowManager manager = (WindowManager) getSystemService(WINDOW_SERVICE);
+        if (manager == null) {
+            return;
+        }
+        TextView badge = new TextView(this);
+        badge.setText(timerText());
+        badge.setTextColor(0xFFF0F6FC);
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, TIMER_BADGE_TEXT_SP);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        // 视频画面深浅不定, 加一圈阴影 + 半透明底, 保证看得清
+        badge.setShadowLayer(4f, 0f, 0f, 0xFF000000);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(TIMER_BADGE_BG);
+        background.setCornerRadius(dp(TIMER_BADGE_RADIUS_DP));
+        badge.setBackground(background);
+        badge.setPadding(dp(12), dp(5), dp(12), dp(5));
+
+        int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                : WindowManager.LayoutParams.TYPE_PHONE;
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.RIGHT;
+        params.x = dp(32);
+        params.y = dp(24);
+        try {
+            manager.addView(badge, params);
+        } catch (Exception e) {
+            // 多半是 SYSTEM_ALERT_WINDOW 又被 ROM 复位了, 看门狗会补回来
+            Log.w(Config.TAG, "右上角计时角标挂不出来(SYSTEM_ALERT_WINDOW?)", e);
+            return;
+        }
+        timerWindowManager = manager;
+        timerBadge = badge;
+        handler.removeCallbacks(timerRefresh);
+        handler.postDelayed(timerRefresh, TIMER_REFRESH_MS);
+        Log.i(Config.TAG, "右上角计时角标已显示");
+    }
+
+    private void removeTimerBadge() {
+        handler.removeCallbacks(timerRefresh);
+        if (timerBadge == null) {
+            return;
+        }
+        if (timerWindowManager != null) {
+            try {
+                timerWindowManager.removeView(timerBadge);
+            } catch (Exception e) {
+                Log.w(Config.TAG, "计时角标移除失败", e);
+            }
+        }
+        timerBadge = null;
+        timerWindowManager = null;
+        Log.i(Config.TAG, "右上角计时角标已隐藏");
+    }
+
+    /** 角标文案: 单次额度和今日额度里先到的那个 */
+    private String timerText() {
+        long remaining = remainingWatchMs();
+        if (remaining < 0) {
+            return "不限时长";
+        }
+        long seconds = (remaining + 999L) / 1000L;   // 向上取整, 别一进来就少一秒
+        String label = waitingEpisodeEnd ? "最多再看" : "还能看";
+        return String.format(Locale.getDefault(), "%s %d:%02d", label,
+                seconds / 60L, seconds % 60L);
+    }
+
+    /** 还能看多久(毫秒): 单次和今日取先到的; 两边都不限量时返回 -1 */
+    private long remainingWatchMs() {
+        // 额度已经用完、但这一集还在播: 到点后最多再等 EPISODE_GRACE_MAX_MS 就强制关机,
+        // 角标就数这一段 —— 否则会一直停在「看完这一集就关」不动
+        if (waitingEpisodeEnd) {
+            return Math.max(0L, EPISODE_GRACE_MAX_MS
+                    - (SystemClock.elapsedRealtime() - waitingSince));
+        }
+        long session = -1L;
+        if (countingSince != 0) {
+            session = Prefs.limitMinutes(this) * 60_000L
+                    - (SystemClock.elapsedRealtime() - countingSince);
+        }
+        long daily = DailyUsage.remainingMs(this);
+        if (session < 0) {
+            return daily;
+        }
+        if (daily < 0) {
+            return session;
+        }
+        return Math.min(session, daily);
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     /** 这台设备上该拉起的哔哩哔哩: 电视版优先, 手机上没装电视版就用手机版兜底 */

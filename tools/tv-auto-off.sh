@@ -177,20 +177,20 @@ power_off() {
         log "[dry-run] $why 触发关机, 四种方式都跳过"
         return 0
     fi
-    # 关机手段按实测有效性排序(2026-09-26 定稿):
-    #   1. VIDAA 中间件广播 —— 这台电视上唯一确实有效的入口: 宿主 com.jamdeo.tv.service
-    #      是 system uid 且持有 android.permission.SHUTDOWN, 接收器 exported 不校验权限。
-    #      看护 app 走的就是这条(见 src/com/awen/tvguard/Shutdowner.java)。
-    #   2. 海信息屏 Activity —— 兜底, 只灭屏。
-    #   3. reboot -p / input keyevent 26 —— shell 身份常常没权限, 仅作最后尝试。
-    # 已删掉的两种(实测稳定无效, 详见 README「关机」一节):
+    # 关机手段按实测有效性排序(2026-09-26 实测后定稿):
+    #   1. reboot -p —— 唯一实测真把电视关掉的(08:14 生效, 电视待机、IP 不再响应)。
+    #   2. input keyevent 26 —— 遥控器电源键的等价物, 最轻(只待机不重启)。已列上但
+    #      还没在"放视频"状态下验证过, 验证通过就把它挪到第一位。
+    #   3. VIDAA 中间件广播 —— app 走的就是这条(宿主 com.jamdeo.tv.service 持有
+    #      android.permission.SHUTDOWN), 但 08:12 从 adb shell 发的时候没生效;
+    #      怀疑"正在播视频"时中间件不理会待机(见 README「关机」一节), 留作兜底。
+    # 已删掉的两种(实测稳定无效):
     #   svc power shutdown —— com.android.shell 没被授予 android.permission.SHUTDOWN;
     #   hsshutdown         —— 它读 sys.power.mode, 该属性为空时直接 "Invalid power down mode"。
     for method in \
-        "am broadcast -a com.jamdeo.intent.CAN_TV_API_SHUTDOWN -p com.jamdeo.tv.service" \
-        "am start -a com.hisense.action.SCREEN_SHUTDOWN" \
         "reboot -p" \
-        "input keyevent 26"
+        "input keyevent 26" \
+        "am broadcast -a com.jamdeo.intent.CAN_TV_API_SHUTDOWN -p com.jamdeo.tv.service"
     do
         log "$why 关机: 尝试 $method"
         adb_do -s "${TARGET:-$TV_ADDR}" shell $method >/dev/null
