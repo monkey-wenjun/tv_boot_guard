@@ -11,7 +11,6 @@ import android.content.Intent;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -62,8 +61,6 @@ public class GuardService extends Service {
     private static final long HEARTBEAT_STALE_MS = 90_000L;
     /** 单次 tick 允许计入的最大时长, 超过说明进程被挂起过 */
     private static final long MAX_TICK_GAP_MS = Config.TICK_INTERVAL_MS * 3;
-    /** 没声音连续这么久, 就认为这一集播完了 */
-    private static final long SILENCE_GRACE_MS = 20_000L;
     /** 右上角计时角标的刷新间隔 */
     private static final long TIMER_REFRESH_MS = 1000L;
     /** 角标底板颜色: 只要一点点黑底, 主要靠文字阴影在视频画面上站住 */
@@ -71,8 +68,6 @@ public class GuardService extends Service {
     /** 角标字号与圆角, 想再大/再圆就改这两个数 */
     private static final float TIMER_BADGE_TEXT_SP = 16f;
     private static final int TIMER_BADGE_RADIUS_DP = 12;
-    /** 等一集最多等这么久, 免得一直看下去 */
-    private static final long EPISODE_GRACE_MAX_MS = 20 * 60_000L;
     /**
      * 发现跑掉后隔这么久才往回拉。桌面自己的切换动画要时间, 立刻 startActivity
      * 会和它撞车被系统合并掉(实测拉回广播发了、哔哩哔哩却没到前台)。
@@ -143,14 +138,6 @@ public class GuardService extends Service {
             handler.postDelayed(this, TIMER_REFRESH_MS);
         }
     };
-    /** 正在播视频(有声音) */
-    private boolean playbackActive = false;
-    /** 连续没声音的起点, 0 表示现在有声音 */
-    private long silentSince = 0;
-    /** 到点了但在等这一集播完 */
-    private boolean waitingEpisodeEnd = false;
-    private long waitingSince = 0;
-    private int waitingReason = 0;
     /** 观看会话进行中: 期间跑去看别的就持续往回拉, 直到待机/关机/手动结束 */
     private boolean watchingSession = false;
     /** 拉回动作已安排未执行(防抖, 别每个 tick 都发一次 startActivity) */
@@ -270,7 +257,6 @@ public class GuardService extends Service {
         lastTickAt = now;
 
         trackNetwork();
-        trackPlayback();
 
         if (shuttingDown) {
             return;
@@ -328,12 +314,6 @@ public class GuardService extends Service {
             Log.i(Config.TAG, "电视从待机唤醒, 重新计时并准备拉起哔哩哔哩(今天要认的字: "
                     + StudyWords.today(this) + ")");
             BilibiliLauncher.restartDelayed(this);
-            return;
-        }
-
-        // 到点了但在等这一集播完: 停在这里, 不再计时也不再算新的一轮
-        if (waitingEpisodeEnd) {
-            continueWaitingForEpisode(now);
             return;
         }
 
@@ -398,11 +378,7 @@ public class GuardService extends Service {
         if (DailyUsage.isExhausted(this)) {
             Log.i(Config.TAG, "今日累计 " + Formats.duration(DailyUsage.usedMs(this))
                     + " 达到上限");
-            if (shouldWaitForEpisode()) {
-                startWaitingForEpisode(now, SHUTDOWN_DAILY);
-            } else {
-                beginShutdown(SHUTDOWN_DAILY);
-            }
+            beginShutdown(SHUTDOWN_DAILY);
             return;
         }
 
@@ -421,81 +397,11 @@ public class GuardService extends Service {
         long limitMs = Prefs.limitMinutes(this) * 60_000L;
         publishStatus(awakeMs, limitMs);
 
-        // 到点了但孩子正在看: 让他把这一集看完再提醒, 不然中途掐掉体验很差
+        // 到点就关机, 不管这一集播没播完
         if (awakeMs >= limitMs) {
             Log.i(Config.TAG, "已开机 " + awakeMs / 60_000 + " 分钟, 达到阈值");
-            if (shouldWaitForEpisode()) {
-                startWaitingForEpisode(now, SHUTDOWN_SESSION);
-            } else {
-                beginShutdown(SHUTDOWN_SESSION);
-            }
+            beginShutdown(SHUTDOWN_SESSION);
         }
-    }
-
-    /**
-     * 还在播就等它播完: 判断依据是"哔哩哔哩正在前台 + 有音频在播"。
-     * 音频是 {@link AudioManager#isMusicActive()}, 拿不到具体剧集信息, 但足够区分
-     * "正在看" 和 "这一集已经结束/停了"。
-     */
-    private boolean shouldWaitForEpisode() {
-        return playbackActive
-                && ForegroundApp.isForeground(this, bilibiliPackage());
-    }
-
-    /** 每 tick 看一次有没有音频在播(哔哩哔哩播视频时会占住媒体流)。 */
-    private void trackPlayback() {
-        AudioManager audioManager = getSystemService(AudioManager.class);
-        boolean active = audioManager != null && audioManager.isMusicActive();
-        long now = SystemClock.elapsedRealtime();
-        if (active) {
-            if (!playbackActive) {
-                Log.i(Config.TAG, "检测到哔哩哔哩开始播放");
-            }
-            playbackActive = true;
-            silentSince = 0L;
-            return;
-        }
-        if (playbackActive) {
-            Log.i(Config.TAG, "音频停了, 开始记静音时间");
-        }
-        playbackActive = false;
-        if (silentSince == 0L) {
-            silentSince = now;
-        }
-    }
-
-    private void startWaitingForEpisode(long now, int reason) {
-        waitingEpisodeEnd = true;
-        waitingSince = now;
-        waitingReason = reason;
-        Log.i(Config.TAG, "这一集还在播, 等播完再提醒");
-        publishStatus("到点了, 等这一集播完就关机");
-        // 等的过程里进程要是被 ROM 收掉, 闹钟得把服务拉回来
-        AlarmManager alarmManager = getSystemService(AlarmManager.class);
-        if (alarmManager != null) {
-            alarmManager.setExact(AlarmManager.ELAPSED_REALTIME,
-                    now + 60_000L, buildAlarmIntent());
-        }
-    }
-
-    private void continueWaitingForEpisode(long now) {
-        long silentFor = silentSince == 0 ? 0L : now - silentSince;
-        boolean episodeFinished = !playbackActive && silentFor >= SILENCE_GRACE_MS;
-        boolean graceOver = now - waitingSince >= EPISODE_GRACE_MAX_MS;
-        if (!episodeFinished && !graceOver) {
-            publishStatus("到点了, 等这一集播完就关机");
-            AlarmManager alarmManager = getSystemService(AlarmManager.class);
-            if (alarmManager != null) {
-                alarmManager.setExact(AlarmManager.ELAPSED_REALTIME,
-                        now + 60_000L, buildAlarmIntent());
-            }
-            return;
-        }
-        Log.i(Config.TAG, episodeFinished
-                ? "这一集播完了(静音 " + silentFor / 1000 + " 秒), 开始提醒并关机"
-                : "等太久了, 直接提醒并关机");
-        waitingEpisodeEnd = false;
-        beginShutdown(waitingReason == 0 ? SHUTDOWN_SESSION : waitingReason);
     }
 
     /**
@@ -853,19 +759,12 @@ public class GuardService extends Service {
             return "不限时长";
         }
         long seconds = (remaining + 999L) / 1000L;   // 向上取整, 别一进来就少一秒
-        String label = waitingEpisodeEnd ? "最多再看" : "还能看";
-        return String.format(Locale.getDefault(), "%s %d:%02d", label,
+        return String.format(Locale.getDefault(), "还能看 %d:%02d",
                 seconds / 60L, seconds % 60L);
     }
 
     /** 还能看多久(毫秒): 单次和今日取先到的; 两边都不限量时返回 -1 */
     private long remainingWatchMs() {
-        // 额度已经用完、但这一集还在播: 到点后最多再等 EPISODE_GRACE_MAX_MS 就强制关机,
-        // 角标就数这一段 —— 否则会一直停在「看完这一集就关」不动
-        if (waitingEpisodeEnd) {
-            return Math.max(0L, EPISODE_GRACE_MAX_MS
-                    - (SystemClock.elapsedRealtime() - waitingSince));
-        }
         long session = -1L;
         if (countingSince != 0) {
             session = Prefs.limitMinutes(this) * 60_000L
