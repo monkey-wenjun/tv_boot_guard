@@ -13,7 +13,7 @@ APK="${1:?用法: tools/deploy-apk.sh <apk>}"
 PKG=com.awen.tvguard
 STARTUP_KEY=settings_startup_source_custom_pkg_key
 SERIAL="${TV_SERIAL:-192.168.1.128:5555}"
-WAIT="${TV_WAIT_SECONDS:-1800}"
+WAIT="${TV_WAIT_SECONDS:-3600}"
 ADB="${ADB:-adb}"
 
 log() { printf '[%s] %s\n' "$(date '+%F %T')" "$*"; }
@@ -34,15 +34,28 @@ until online; do
 done
 
 log "电视在线, 开始安装: $APK"
-timeout 300 "$ADB" -s "$SERIAL" install -r "$APK"
+installed=0
+for try in 1 2 3; do
+    # 电视可能在休息/关机流程里, 装到一半就待机了, 所以要重试
+    if timeout 300 "$ADB" -s "$SERIAL" install -r "$APK" 2>&1 | tail -3; then
+        if timeout 10 "$ADB" -s "$SERIAL" get-state >/dev/null 2>&1; then
+            installed=1
+            break
+        fi
+    fi
+    log "第 $try 次安装没成功(电视可能又待机了), 15 秒后重试"
+    sleep 15
+done
+[ "$installed" = 1 ] || { log "三次都没装上, 放弃: $APK"; exit 1; }
 
 # 这三条 install -r 都会重置, 必须补回(46 上的巡检守护也会补, 这里立刻补一次)
 timeout 20 "$ADB" -s "$SERIAL" shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow
 timeout 20 "$ADB" -s "$SERIAL" shell appops set "$PKG" GET_USAGE_STATS allow
 timeout 20 "$ADB" -s "$SERIAL" shell settings put system "$STARTUP_KEY" "$PKG"
 
-log "版本: $(timeout 20 "$ADB" -s "$SERIAL" shell dumpsys package "$PKG" \
+version="$(timeout 20 "$ADB" -s "$SERIAL" shell dumpsys package "$PKG" \
     | grep -m1 versionName | tr -d '\r')"
+log "版本: $version"
 log "授权: $(timeout 20 "$ADB" -s "$SERIAL" shell appops get "$PKG" SYSTEM_ALERT_WINDOW \
     | tr -d '\r') / $(timeout 20 "$ADB" -s "$SERIAL" shell appops get "$PKG" GET_USAGE_STATS \
     | tr -d '\r')"
