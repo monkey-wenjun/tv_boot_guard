@@ -9,9 +9,11 @@ import android.util.Log;
  *
  * 普通应用拿不到 android.permission.SHUTDOWN (protectionLevel 为
  * signature|privileged), 所以只能借系统应用留出的公开入口:
- *   1. VIDAA 中间件广播 —— 真正的关机
- *   2. 海信息屏 Activity —— 兜底, 只灭屏
- *   3. shell 命令 —— 应用身份没有权限, 仅保留作为最后的尝试和日志
+ *   1. VIDAA 中间件广播 —— 不换画面, 能成最好;
+ *   2. shell 命令 (svc power shutdown / reboot -p) —— 2026-09-30 实测这台 ROM 上
+ *      真正把电视关掉的是它之后(第 1 招只判"还亮着"); 排在息屏页前面, 是因为
+ *      息屏页会把画面清成一张黑页, 小孩看到的是"提示页没了"而不是"正在关机";
+ *   3. 海信息屏 Activity —— 兜底, 只灭屏。
  */
 final class Shutdowner {
     private Shutdowner() {

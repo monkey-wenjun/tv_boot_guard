@@ -599,6 +599,9 @@ public class GuardService extends Service {
 
     private void attemptShutdown(final int attempt) {
         Log.i(Config.TAG, "关机尝试 " + attempt + "/" + MAX_SHUTDOWN_ATTEMPTS);
+        // 倒计时走完后别再挂着"10 秒后关机"不动: 提示页改成"正在关机…"并一直顶在
+        // 前面, 直到屏幕真的黑掉(否则中间会露出海信那张空白息屏页, 看着像"清空了")
+        NoticeActivity.show(this, currentNotice, "正在关机…");
         applyShutdownMethod(attempt);
         handler.postDelayed(new Runnable() {
             @Override
@@ -610,15 +613,15 @@ public class GuardService extends Service {
                     publishStatus("已关机, 等待下次开机");
                     return;
                 }
-            if (attempt >= MAX_SHUTDOWN_ATTEMPTS) {
-                Log.w(Config.TAG, "三种方式都没能关掉电视, 稍后重新计时");
-                currentNotice = null;
-                NoticeActivity.hide();
-                resetTimer("重新计时");
-                watchingSession = false;
-                shuttingDown = false;
-                return;
-            }
+                if (attempt >= MAX_SHUTDOWN_ATTEMPTS) {
+                    Log.w(Config.TAG, "三种方式都没能关掉电视, 稍后重新计时");
+                    currentNotice = null;
+                    NoticeActivity.hide();
+                    resetTimer("重新计时");
+                    watchingSession = false;
+                    shuttingDown = false;
+                    return;
+                }
                 attemptShutdown(attempt + 1);
             }
         }, SHUTDOWN_RETRY_MS);
@@ -627,13 +630,19 @@ public class GuardService extends Service {
     private void applyShutdownMethod(int attempt) {
         switch (attempt) {
             case 1:
+                // 第一招最干净: 中间件广播直接进待机, 不换画面
                 Shutdowner.sendVidaaShutdownBroadcast(this);
                 break;
             case 2:
-                Shutdowner.startHisenseScreenOff(this);
+                // 第二招是硬关机命令(svc power shutdown / reboot -p)。原来排在最后,
+                // 但 2026-09-30 实测这台 ROM 上真正让电视待机的就是它, 而排在它前面的
+                // 海信息屏会把画面清成一张黑页 —— 小孩看到的是"提示页没了"而不是关机。
+                // 所以把命令提前, 息屏页降级成最后一招。
+                Shutdowner.execSystemCommands();
                 break;
             default:
-                Shutdowner.execSystemCommands();
+                // 兜底: 海信自己的息屏页(只灭屏, 且会盖住提示页)
+                Shutdowner.startHisenseScreenOff(this);
                 break;
         }
     }
