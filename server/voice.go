@@ -30,6 +30,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -113,35 +114,71 @@ func (v *voiceStore) sentence(word string) (string, error) {
 		return "", errors.New("服务端没配大模型（TVGUARD_LLM_URL / TVGUARD_LLM_KEY）")
 	}
 
-	// 提示词 2026-10-01 收紧过一轮：原来只要求「不超过 14 个字 + 大班能懂」，
-	// 结果「目」造出「妈妈用目看着我笑」、「二」造出「我和弟弟吃了二块小饼干」。
-	// 毛病出在字表里有一批不能单独成词的字（目/耳/鼻/舌/力/毛/皮/一~万），
-	// 只给长度和难度两个约束，模型就只能硬凑。现在补上：允许放进常用词语、
-	// 要求口语自然、数量词用「两」、给正例。改这里记得清 sentences.json，
-	// 不然旧句子按字命中缓存，新提示词永远不生效。
+	text, err := v.askLLM(word, "")
+	if err != nil {
+		return "", err
+	}
+	if !strings.Contains(text, word) {
+		// 模型把字写丢了：2026-10-01 实测「足」被写成「脚」、「令」被写成「让」。
+		// 老代码在这拼「字，」+ 句子，电视就念出「令，下雨了…」这种话。现在
+		// 带着上一句重写一次；还不行就报错让电视跳过例句 —— 只读字和笔画，
+		// 比念一句垃圾强，也不会把坏句写进缓存。
+		log.Printf("造句 %q 没写进这个字，重写一次（上一句 %q）", word, truncate(text, 40))
+		text, err = v.askLLM(word, text)
+		if err != nil {
+			return "", err
+		}
+		if !strings.Contains(text, word) {
+			return "", fmt.Errorf("大模型两次都没把「%s」写进句子: %q", word, truncate(text, 40))
+		}
+	}
+
+	v.mu.Lock()
+	v.sentences[word] = text
+	raw, _ := json.MarshalIndent(v.sentences, "", "  ")
+	_ = os.WriteFile(filepath.Join(v.dir, "sentences.json"), raw, 0o644)
+	v.mu.Unlock()
+	return text, nil
+}
+
+// askLLM 调一次大模型造句。previous 不为空 = 上一句没过校验，带着它让模型重写。
+//
+// 提示词 2026-10-01 收紧过一轮：原来只要求「不超过 14 个字 + 大班能懂」，
+// 结果「目」造出「妈妈用目看着我笑」、「二」造出「我和弟弟吃了二块小饼干」。
+// 毛病出在字表里有一批不能单独成词的字（目/耳/鼻/舌/力/毛/皮/一~万），
+// 只给长度和难度两个约束，模型就只能硬凑。现在补上：允许放进常用词语、
+// 要求口语自然、数量词用「两」、给正例。改这里记得清 sentences.json，
+// 不然旧句子按字命中缓存，新提示词永远不生效。
+func (v *voiceStore) askLLM(word, previous string) (string, error) {
+	user := fmt.Sprintf(
+		"用「%s」写一句给小朋友听的例句。\n"+
+			"要求：\n"+
+			"1) 像大人平时对小孩说话那样自然顺口，不要为了用上这个字而生造搭配、硬凑情景。\n"+
+			"2) 这个字可以出现在常用词语里（「目」写成「题目」「目光」都行），"+
+			"但不要把它当成单独的词语硬用。\n"+
+			"3) 句子里必须有「%s」这个字，要原样写进去，不能换成意思差不多的别的字"+
+			"（拿「足」造句就写「足球」「满足」，别写成「脚」；拿「令」造句就写「命令」"+
+			"「口令」，别写成「让」）。\n"+
+			"4) 不超过 20 个字，能短就短。\n"+
+			"5) 用幼儿园大班能懂的字词，内容贴近小朋友生活（吃饭、上学、玩耍、天气、家里人）。\n"+
+			"6) 要合常理：数量和场景正常，不写「奶奶给我一千块糖」这种话。\n"+
+			"7) 数词接量词时用「两」不用「二」（写「两块饼干」，不写「二块饼干」）。\n"+
+			"8) 只输出句子本身，不要引号、不要拼音、不要解释。\n"+
+			"例句参考：目 → 这道题目我一下子就做完了。\n"+
+			"二 → 今天是星期二，我要去上学。\n"+
+			"耳 → 小兔子的耳朵长长的。", word, word)
+	if previous != "" {
+		user = fmt.Sprintf("你刚才写的是「%s」，里面没有「%s」这个字。请重写一句，"+
+			"必须把「%s」原样写进句子，也不要换成意思相近的别的字。\n\n%s",
+			previous, word, word, user)
+	}
 	payload := map[string]any{
 		"model":       v.llmModel,
 		"temperature": 0.9,
 		"messages": []map[string]string{
 			{"role": "system", "content": "你是给 5~7 岁小朋友写识字卡片的老师。" +
 				"你写的例句要念给小朋友听，所以必须像大人平时对小孩说话那样自然。"},
-			{"role": "user", "content": fmt.Sprintf(
-				"用「%s」写一句给小朋友听的例句。\n"+
-					"要求：\n"+
-					"1) 像大人平时对小孩说话那样自然顺口，不要为了用上这个字而生造搭配、硬凑情景。\n"+
-					"2) 这个字可以出现在常用词语里（「目」写成「题目」「目光」都行），"+
-					"但不要把它当成单独的词语硬用。\n"+
-					"3) 句子里必须有「%s」这个字，要原样写进去，不能换成意思差不多的别的字"+
-					"（拿「足」造句就写「足球」「满足」，别写成「脚」；拿「令」造句就写「命令」"+
-					"「口令」，别写成「让」）。\n"+
-					"4) 不超过 20 个字，能短就短。\n"+
-					"5) 用幼儿园大班能懂的字词，内容贴近小朋友生活（吃饭、上学、玩耍、天气、家里人）。\n"+
-					"6) 要合常理：数量和场景正常，不写「奶奶给我一千块糖」这种话。\n"+
-					"7) 数词接量词时用「两」不用「二」（写「两块饼干」，不写「二块饼干」）。\n"+
-					"8) 只输出句子本身，不要引号、不要拼音、不要解释。\n"+
-					"例句参考：目 → 这道题目我一下子就做完了。\n"+
-					"二 → 今天是星期二，我要去上学。\n"+
-					"耳 → 小兔子的耳朵长长的。", word, word)},
+			{"role": "user", "content": user},
 		},
 	}
 	body, _ := json.Marshal(payload)
@@ -175,15 +212,6 @@ func (v *voiceStore) sentence(word string) (string, error) {
 	if text == "" {
 		return "", errors.New("大模型给了空句子")
 	}
-	if !strings.Contains(text, word) {
-		text = word + "，" + text // 兜底: 句子必须包含这个字
-	}
-
-	v.mu.Lock()
-	v.sentences[word] = text
-	raw, _ = json.MarshalIndent(v.sentences, "", "  ")
-	_ = os.WriteFile(filepath.Join(v.dir, "sentences.json"), raw, 0o644)
-	v.mu.Unlock()
 	return text, nil
 }
 
