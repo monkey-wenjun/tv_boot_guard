@@ -164,6 +164,73 @@ final class Prefs {
         prefs(context).edit().putBoolean(Config.KEY_STUDY_GATE_PENDING, pending).apply();
     }
 
+    /** 开机问答(早饭/刷牙/上学时间)还没过 */
+    static boolean habitPending(Context context) {
+        return prefs(context).getBoolean(Config.KEY_HABIT_PENDING, false);
+    }
+
+    static void setHabitPending(Context context, boolean pending) {
+        prefs(context).edit().putBoolean(Config.KEY_HABIT_PENDING, pending).apply();
+    }
+
+    /** 开机问答答了什么, 形如 "早饭=是 刷牙=没有" */
+    static String habitAnswers(Context context) {
+        String value = prefs(context).getString(Config.KEY_HABIT_ANSWERS, "");
+        return value == null ? "" : value;
+    }
+
+    static void setHabitAnswers(Context context, String answers) {
+        prefs(context).edit().putString(Config.KEY_HABIT_ANSWERS, answers).apply();
+    }
+
+    /** 上学禁看时段: 起止小时(0..24), start >= end 表示关掉 */
+    static int schoolStartHour(Context context) {
+        return prefs(context).getInt(Config.KEY_SCHOOL_START_HOUR,
+                Config.DEFAULT_SCHOOL_START_HOUR);
+    }
+
+    static void setSchoolStartHour(Context context, int hour) {
+        prefs(context).edit().putInt(Config.KEY_SCHOOL_START_HOUR, hour).apply();
+    }
+
+    static int schoolEndHour(Context context) {
+        return prefs(context).getInt(Config.KEY_SCHOOL_END_HOUR,
+                Config.DEFAULT_SCHOOL_END_HOUR);
+    }
+
+    static void setSchoolEndHour(Context context, int hour) {
+        prefs(context).edit().putInt(Config.KEY_SCHOOL_END_HOUR, hour).apply();
+    }
+
+    /** 上学时段只在周一到周五生效 */
+    static boolean schoolWeekdaysOnly(Context context) {
+        return prefs(context).getBoolean(Config.KEY_SCHOOL_WEEKDAYS_ONLY,
+                Config.DEFAULT_SCHOOL_WEEKDAYS_ONLY);
+    }
+
+    static void setSchoolWeekdaysOnly(Context context, boolean weekdaysOnly) {
+        prefs(context).edit().putBoolean(Config.KEY_SCHOOL_WEEKDAYS_ONLY, weekdaysOnly).apply();
+    }
+
+    /** 睡觉禁看时段: 起止小时(0..24), start >= end 表示关掉 */
+    static int nightStartHour(Context context) {
+        return prefs(context).getInt(Config.KEY_NIGHT_START_HOUR,
+                Config.DEFAULT_NIGHT_START_HOUR);
+    }
+
+    static void setNightStartHour(Context context, int hour) {
+        prefs(context).edit().putInt(Config.KEY_NIGHT_START_HOUR, hour).apply();
+    }
+
+    static int nightEndHour(Context context) {
+        return prefs(context).getInt(Config.KEY_NIGHT_END_HOUR,
+                Config.DEFAULT_NIGHT_END_HOUR);
+    }
+
+    static void setNightEndHour(Context context, int hour) {
+        prefs(context).edit().putInt(Config.KEY_NIGHT_END_HOUR, hour).apply();
+    }
+
     /** 家长在手机上指定的字 + 它属于哪一天(0/空 = 没指定, 用系统随机) */
     static String studyCustomDate(Context context) {
         return prefs(context).getString(Config.KEY_STUDY_CUSTOM_DATE, "");

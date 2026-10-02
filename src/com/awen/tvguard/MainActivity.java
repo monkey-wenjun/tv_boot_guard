@@ -335,6 +335,7 @@ public class MainActivity extends Activity {
     /**
      * 起来之后该干嘛:
      *   今日额度用完 / 还没到间隔 -> 提示 + 待机;
+     *   这一轮还没答开机问答(早饭/刷牙/上学时间) -> 先答题;
      *   这一轮还没认字 -> 停在认字页等孩子按按钮;
      *   都通过 -> 拉起哔哩哔哩。
      */
@@ -347,6 +348,11 @@ public class MainActivity extends Activity {
             Log.i(Config.TAG, "现在不能看: " + block.replace('\n', ' ')
                     + ", 停在提示页倒计时 " + Prefs.blockCountdownSeconds(this) + " 秒");
             GuardService.sendCommand(this, GuardService.EXTRA_HOLD_BLOCKED);
+            return;
+        }
+        // 机主定的顺序: 开机先问三道题, 答完(都答"是")再进认字页
+        if (Prefs.habitPending(this)) {
+            showHabitQuiz();
             return;
         }
         // 每次进入都先看今天的字: 开机、待机唤醒、家长重新打开, 都是这一页
@@ -680,10 +686,34 @@ public class MainActivity extends Activity {
     /** 孩子点了"我学会啦": 记下来, 然后才去开哔哩哔哩 */
     /** 认字闯关的请求码 */
     private static final int REQUEST_QUIZ = 1001;
+    /** 开机问答(早饭/刷牙/上学时间)的请求码 */
+    private static final int REQUEST_HABIT = 1002;
+
+    /**
+     * 把开机问答顶到前面(它自己要过三题)。
+     *
+     * 已经在答题(从别的入口又被拉起来)就不重复拉, 免得好不容易答到第二题被重置。
+     */
+    private void showHabitQuiz() {
+        if (HabitQuizActivity.isRunning()) {
+            return;
+        }
+        Log.i(Config.TAG, "开机先问三道题(早饭/刷牙/上学时间)");
+        startActivityForResult(new Intent(this, HabitQuizActivity.class), REQUEST_HABIT);
+    }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_HABIT) {
+            if (resultCode == RESULT_OK) {
+                Log.i(Config.TAG, "开机问答过了(" + Prefs.habitAnswers(this) + "), 接着认字");
+                handleStartFlow();
+            } else {
+                Log.i(Config.TAG, "开机问答没答完(或被打断), 还停在这上面");
+            }
+            return;
+        }
         if (requestCode != REQUEST_QUIZ) {
             return;
         }
@@ -754,6 +784,11 @@ public class MainActivity extends Activity {
         if (getIntent().getBooleanExtra("reset_study", false)) {
             // 让今天的字重新认一遍(调试/家长抽查用)
             Prefs.setStudyLearnedDate(this, "");
+        }
+        if (getIntent().getBooleanExtra("arm_habit", false)) {
+            // 让"开机问答"再来一遍(调试/家长抽查用)
+            Prefs.setHabitPending(this, true);
+            handleStartFlow();
         }
     }
 

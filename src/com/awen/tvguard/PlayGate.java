@@ -7,9 +7,10 @@ import android.content.Context;
  *
  * 三条规则:
  *   1. 家长刚在提示页上解锁过(数学题 + 家长密码) -> 放行 N 分钟, 期间看护不管;
- *   2. 今日累计用完 -> 今天不能再看了;
- *   3. 上一次结束后的间隔时间(默认 30 分钟)没到 -> 还不能看;
- *   4. 都通过 -> 允许拉起哔哩哔哩。
+ *   2. 禁看时段: 上学(默认工作日 8-16) / 睡觉(默认每天 20-24) -> 不能看;
+ *   3. 今日累计用完 -> 今天不能再看了;
+ *   4. 上一次结束后的间隔时间(默认 30 分钟)没到 -> 还不能看;
+ *   5. 都通过 -> 允许拉起哔哩哔哩。
  */
 final class PlayGate {
     private PlayGate() {
@@ -19,6 +20,10 @@ final class PlayGate {
     static String blockReason(Context context) {
         if (Prefs.parentPassLeftMs(context) > 0L) {
             return null;      // 家长自己解锁了, 这段时间谁都不拦
+        }
+        String quiet = QuietHours.blockReason(context);
+        if (quiet != null) {
+            return quiet;     // 该上学 / 该睡觉了, 这个时段不许看
         }
         if (DailyUsage.isExhausted(context)) {
             return "今天的时间已经用完啦\n\n明天再来吧\n（每天 0 点自动重置）";

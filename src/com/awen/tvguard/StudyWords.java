@@ -137,6 +137,9 @@ final class StudyWords {
     /** 重新武装认字页: 每次"进入系统"(冷启动、待机唤醒、手动打开看护)都调一次。 */
     static void armGate(Context context) {
         Prefs.setStudyGatePending(context, true);
+        // 认字页前面还有三道开机问答(早饭/刷牙/上学时间), 一起重新武装:
+        // 每次进入系统都是"先答题 -> 再认字 -> 才放行"(见 HabitQuizActivity)
+        Prefs.setHabitPending(context, true);
     }
 
     /** 孩子按了"我学会啦，也会写了": 这一轮不再拦。 */

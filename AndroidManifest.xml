@@ -60,7 +60,16 @@
         <!-- 认字闯关: 认完写完再考三题（听音选字 / 看字选拼音），过了才放行 -->
         <activity
             android:name=".StudyQuizActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
             android:exported="false"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
+
+        <!-- 开机问答: 先问早饭/刷牙/上学时间三题（答"没有"不许进），再进认字页 -->
+        <activity
+            android:name=".HabitQuizActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:exported="false"
+            android:excludeFromRecents="true"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
 
         <!-- 到点提示页: 全屏一句话, 没有按钮 -->

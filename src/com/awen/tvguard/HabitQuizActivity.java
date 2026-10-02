@@ -1,0 +1,300 @@
+package com.awen.tvguard;
+
+import android.app.Activity;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+/**
+ * 开机/唤醒的第一屏: 三道生活习惯题(机主 2026-10-02 定的)。
+ *
+ *   ① 请问你今天吃完早饭了吗？
+ *   ② 请问你刷牙了吗？
+ *   ③ 请问现在到上学时间了吗？
+ *
+ * 三道都要答「是」才放行去认字页; 答「没有」就停在那一题上, 按钮锁
+ * {@link Prefs#studyWaitSeconds} 秒(默认 60 秒), 提示先去把事做了再来 ——
+ * 也就是"回答没有就不允许进入"。
+ *
+ * 顺序: **先问这三题 → 再进认字页(认字+闯关)** → 才放行看哔哩哔哩。
+ * 遥控器: 左右选、OK 确认; 触屏直接点。长按 OK 5 秒是家长入口(回 VIDAA 桌面)。
+ */
+public class HabitQuizActivity extends Activity {
+
+    private static final String[] QUESTIONS = {
+            "请问你今天吃完早饭了吗？",
+            "请问你刷牙了吗？",
+            "请问现在到上学时间了吗？",
+    };
+    private static final String[] TODO = {
+            "先去把早饭吃完，吃完再按「是」",
+            "先去刷牙，刷完再按「是」",
+            "先去准备上学，准备好了再按「是」",
+    };
+    private static final String[] SHORT = {"早饭", "刷牙", "上学时间"};
+    /** 家长入口: 长按确定键这么久 -> 回 VIDAA 桌面 */
+    private static final long PARENT_EXIT_HOLD_MS = 5000L;
+
+    /** 这一页正开着没有(看护页用它防重复拉起) */
+    private static volatile boolean running = false;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private TextView progressView;
+    private TextView promptView;
+    private LinearLayout optionsRow;
+    private TextView feedbackView;
+
+    private int index = 0;
+    private final StringBuilder answers = new StringBuilder();
+    private long lockedUntilElapsed = 0L;
+    private long okDownAtElapsed = 0L;
+    private final Runnable waitTick = new Runnable() {
+        @Override
+        public void run() {
+            long left = (lockedUntilElapsed - SystemClock.elapsedRealtime() + 999) / 1000;
+            if (left > 0) {
+                feedbackView.setText(TODO[index] + "（还要等 " + left + " 秒）");
+                handler.postDelayed(this, 1000L);
+                return;
+            }
+            showQuestion();
+        }
+    };
+
+    static boolean isRunning() {
+        return running;
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        running = true;
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF0D1117));
+        setContentView(buildUi());
+        startQuiz();
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        running = false;
+        super.onDestroy();
+    }
+
+    private View buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setBackgroundColor(0xFF0D1117);
+        root.setPadding(80, 70, 80, 60);
+
+        root.addView(text("先回答几个问题", 28, 0xFF58A6FF, Gravity.CENTER));
+        progressView = text("", 26, 0xFFFFD166, Gravity.CENTER);
+        progressView.setPadding(0, 30, 0, 20);
+        root.addView(progressView);
+        promptView = text("", 44, 0xFFE6EDF3, Gravity.CENTER);
+        promptView.setPadding(0, 20, 0, 50);
+        root.addView(promptView);
+
+        optionsRow = new LinearLayout(this);
+        optionsRow.setOrientation(LinearLayout.HORIZONTAL);
+        optionsRow.setGravity(Gravity.CENTER);
+        root.addView(optionsRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        feedbackView = text("", 30, 0xFF9FB3C8, Gravity.CENTER);
+        feedbackView.setPadding(0, 50, 0, 0);
+        root.addView(feedbackView);
+        root.addView(text("遥控器：左右选择，按 OK 确认", 18, 0xFF7D8590, Gravity.CENTER));
+        return root;
+    }
+
+    private void startQuiz() {
+        index = 0;
+        answers.setLength(0);
+        showQuestion();
+    }
+
+    private void showQuestion() {
+        feedbackView.setText("");
+        progressView.setText("第 " + (index + 1) + " 题 / 共 " + QUESTIONS.length + " 题");
+        promptView.setText(QUESTIONS[index]);
+        optionsRow.removeAllViews();
+        optionsRow.addView(option("是", true));
+        optionsRow.addView(option("没有", false));
+        if (optionsRow.getChildCount() > 0) {
+            optionsRow.getChildAt(0).requestFocus();
+        }
+    }
+
+    private Button option(final String label, final boolean yes) {
+        final Button button = new Button(this);
+        button.setText(label);
+        button.setTextSize(56);
+        button.setMinWidth(320);
+        button.setAllCaps(false);
+        button.setTextColor(0xFFE6EDF3);
+        button.setBackground(gradient(0xFF2B3038, 0xFF454C56));
+        button.setFocusable(true);
+        button.setPadding(40, 20, 40, 20);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.leftMargin = 44;
+        params.rightMargin = 44;
+        button.setLayoutParams(params);
+        button.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override
+            public void onFocusChange(View view, boolean focused) {
+                if (focused) {
+                    button.setBackground(gradient(0xFF1F6FEB, 0xFF58A6FF));
+                    button.setText("▶ " + label);
+                } else {
+                    button.setBackground(gradient(0xFF2B3038, 0xFF454C56));
+                    button.setText(label);
+                }
+            }
+        });
+        button.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                if (SystemClock.elapsedRealtime() < lockedUntilElapsed) {
+                    return;   // 锁着: 先把该做的事做了
+                }
+                answer(yes);
+            }
+        });
+        return button;
+    }
+
+    private void answer(boolean yes) {
+        record(index, yes);
+        if (yes) {
+            index++;
+            if (index >= QUESTIONS.length) {
+                finishAllYes();
+            } else {
+                showQuestion();
+            }
+            return;
+        }
+        // 回答"没有": 不允许进入, 停在本题, 按钮锁一会儿
+        int wait = Math.max(5, Prefs.studyWaitSeconds(this));
+        lockedUntilElapsed = SystemClock.elapsedRealtime() + wait * 1000L;
+        feedbackView.setTextColor(0xFFF85149);
+        feedbackView.setText("还没做完呀，" + TODO[index]);
+        Log.i(Config.TAG, "开机问答回答「没有」: " + SHORT[index] + ", 锁 " + wait + " 秒");
+        handler.removeCallbacks(waitTick);
+        handler.postDelayed(waitTick, 1000L);
+    }
+
+    /** 记一行答案给家长看(状态里会带出去) */
+    private void record(int question, boolean yes) {
+        String line = SHORT[question] + "=" + (yes ? "是" : "没有");
+        // 同一题重答就替换掉旧的那段
+        String all = Prefs.habitAnswers(this);
+        StringBuilder sb = new StringBuilder();
+        for (String part : all.split(" ")) {
+            if (part.isEmpty() || part.startsWith(SHORT[question] + "=")) {
+                continue;
+            }
+            sb.append(part).append(' ');
+        }
+        sb.append(line);
+        Prefs.setHabitAnswers(this, sb.toString());
+    }
+
+    private void finishAllYes() {
+        Prefs.setHabitPending(this, false);
+        Log.i(Config.TAG, "开机问答全过: " + Prefs.habitAnswers(this));
+        progressView.setText("都答完了，真棒！");
+        promptView.setText("现在去认今天的字吧");
+        feedbackView.setTextColor(0xFF3FD06A);
+        feedbackView.setText("开始认字…");
+        optionsRow.removeAllViews();
+        setResult(RESULT_OK);
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                finish();
+            }
+        }, 1800L);
+    }
+
+    /** 家长入口: 长按 OK 5 秒直接回 VIDAA 桌面(并把问答标记成过了, 免得一直拦) */
+    private void openVidaaDesktop() {
+        Prefs.setHabitPending(this, false);
+        Intent intent = new Intent(Intent.ACTION_MAIN);
+        intent.addCategory(Intent.CATEGORY_HOME);
+        intent.setComponent(new ComponentName(
+                Config.VIDAA_LAUNCHER_PACKAGE, Config.VIDAA_LAUNCHER_ACTIVITY));
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(intent);
+        } catch (Exception e) {
+            Log.w(Config.TAG, "打开 VIDAA 桌面失败", e);
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int code = event.getKeyCode();
+        if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+                || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (okDownAtElapsed == 0L) {
+                    okDownAtElapsed = SystemClock.elapsedRealtime();
+                }
+            } else if (event.getAction() == KeyEvent.ACTION_UP) {
+                long held = okDownAtElapsed == 0L
+                        ? 0L : SystemClock.elapsedRealtime() - okDownAtElapsed;
+                okDownAtElapsed = 0L;
+                if (held >= PARENT_EXIT_HOLD_MS) {
+                    Log.i(Config.TAG, "开机问答页: 长按确定 " + held / 1000 + " 秒, 家长入口");
+                    openVidaaDesktop();
+                    return true;
+                }
+            }
+            return super.dispatchKeyEvent(event);
+        }
+        if (code == KeyEvent.KEYCODE_POWER || code == KeyEvent.KEYCODE_SLEEP
+                || code == KeyEvent.KEYCODE_WAKEUP || code == KeyEvent.KEYCODE_SOFT_SLEEP) {
+            return super.dispatchKeyEvent(event);
+        }
+        if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
+            return true;      // 这一页也不能退出去
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public void onBackPressed() {
+        // 不给退: 答完才走
+    }
+
+    private TextView text(String content, int size, int color, int gravity) {
+        TextView view = new TextView(this);
+        view.setText(content);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        view.setGravity(gravity);
+        return view;
+    }
+
+    private GradientDrawable gradient(int top, int bottom) {
+        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{top, bottom});
+    }
+}

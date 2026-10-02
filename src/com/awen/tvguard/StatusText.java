@@ -24,6 +24,11 @@ final class StatusText {
         map.put("custom_word", StudyWords.customToday(context));
         map.put("learned_today", StudyWords.learnedToday(context) ? "1" : "0");
         map.put("gate_pending", StudyWords.gatePending(context) ? "1" : "0");
+        map.put("habit_pending", Prefs.habitPending(context) ? "1" : "0");
+        map.put("habit", Prefs.habitAnswers(context));
+        map.put("quiet_hours", QuietHours.describe(context));
+        map.put("quiet_now", QuietHours.blocked(context)
+                ? (QuietHours.blockedSchool(context) ? "上学" : "睡觉") : "");
         PowerManager powerManager = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
         boolean interactive = powerManager != null && powerManager.isInteractive();
         map.put("screen", interactive ? "亮屏" : "待机");

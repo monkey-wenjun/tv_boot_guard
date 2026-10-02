@@ -56,6 +56,9 @@ public class GuardService extends Service {
     private static final int BLOCK_DAILY = 2;
     private static final int BLOCK_COOLDOWN = 3;
     private static final int SHUTDOWN_MANUAL = 4;
+    /** 上学时段(默认工作日 8-16) / 睡觉时段(默认每天 20-24) */
+    private static final int BLOCK_SCHOOL = 5;
+    private static final int BLOCK_NIGHT = 6;
 
     private static final int NOTIFICATION_ID = 1001;
     private static final String CHANNEL_ID = "tv_guard";
@@ -254,7 +257,7 @@ public class GuardService extends Service {
             }
             if (intent.getBooleanExtra(EXTRA_HOLD_BLOCKED, false)) {
                 // 唤醒时不允许看(今日用完 / 还没到间隔): 停在提示页, 不关机
-                beginHold(DailyUsage.isExhausted(this) ? BLOCK_DAILY : BLOCK_COOLDOWN);
+                beginHold(currentBlockReason());
             }
             if (intent.getBooleanExtra(EXTRA_PARENT_UNLOCK, false)) {
                 // 提示页上答对数学题 + 输对家长密码
@@ -344,7 +347,7 @@ public class GuardService extends Service {
             String block = PlayGate.blockReason(this);
             if (block != null) {
                 Log.i(Config.TAG, "电视从待机唤醒, 但现在不能看: " + oneLine(block));
-                beginHold(DailyUsage.isExhausted(this) ? BLOCK_DAILY : BLOCK_COOLDOWN);
+                beginHold(currentBlockReason());
                 return;
             }
             // 唤醒时 ROM 会在网卡重连之前 1 秒就把哔哩哔哩拉起来, 那一次必定
@@ -414,10 +417,11 @@ public class GuardService extends Service {
 
         // 每日累计: 只算真正亮屏的时间。单次 tick 超过阈值说明进程被挂起过, 按上限截断
         DailyUsage.addMs(this, Math.min(delta, MAX_TICK_GAP_MS));
-        if (DailyUsage.isExhausted(this)) {
-            Log.i(Config.TAG, "今日累计 " + Formats.duration(DailyUsage.usedMs(this))
-                    + " 达到上限");
-            beginHold(BLOCK_DAILY);
+        if (DailyUsage.isExhausted(this) || QuietHours.blocked(this)) {
+            Log.i(Config.TAG, "现在不能看了(今日累计 "
+                    + Formats.duration(DailyUsage.usedMs(this)) + " / 禁看时段: "
+                    + QuietHours.describe(this) + ")");
+            beginHold(currentBlockReason());
             return;
         }
 
@@ -729,7 +733,27 @@ public class GuardService extends Service {
                 Formats.duration(countdownLeft * 1000L) + " 后关机", countdownAllowsUnlock);
     }
 
+    /** 现在该挂哪一页(问原因): 禁看时段优先, 其次今日额度, 最后休息间隔 */
+    private int currentBlockReason() {
+        if (QuietHours.blockedSchool(this)) {
+            return BLOCK_SCHOOL;
+        }
+        if (QuietHours.blockedNight(this)) {
+            return BLOCK_NIGHT;
+        }
+        if (DailyUsage.isExhausted(this)) {
+            return BLOCK_DAILY;
+        }
+        return BLOCK_COOLDOWN;
+    }
+
     private String buildNotice(int reason) {
+        if (reason == BLOCK_SCHOOL) {
+            return QuietHours.schoolMessage(this);
+        }
+        if (reason == BLOCK_NIGHT) {
+            return QuietHours.nightMessage(this);
+        }
         if (reason == BLOCK_DAILY) {
             return "今天的时间已经用完啦\n\n明天再来吧\n（每天 0 点自动重置）";
         }

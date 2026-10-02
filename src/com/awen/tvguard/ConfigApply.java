@@ -53,6 +53,27 @@ final class ConfigApply {
         if (studyWait != null) {
             Prefs.setStudyWaitSeconds(context, clamp(studyWait, 0, 600));
         }
+        // 禁看时段: 上学(默认工作日 8-16) / 睡觉(默认每天 20-24)
+        Integer schoolStart = parseInt(params.get("school_start"));
+        if (schoolStart != null) {
+            Prefs.setSchoolStartHour(context, clamp(schoolStart, 0, 24));
+        }
+        Integer schoolEnd = parseInt(params.get("school_end"));
+        if (schoolEnd != null) {
+            Prefs.setSchoolEndHour(context, clamp(schoolEnd, 0, 24));
+        }
+        Integer schoolWeekdays = parseInt(params.get("school_weekdays"));
+        if (schoolWeekdays != null) {
+            Prefs.setSchoolWeekdaysOnly(context, schoolWeekdays != 0);
+        }
+        Integer nightStart = parseInt(params.get("night_start"));
+        if (nightStart != null) {
+            Prefs.setNightStartHour(context, clamp(nightStart, 0, 24));
+        }
+        Integer nightEnd = parseInt(params.get("night_end"));
+        if (nightEnd != null) {
+            Prefs.setNightEndHour(context, clamp(nightEnd, 0, 24));
+        }
         applyRotation(context, params);
         return sessionChanged;
     }

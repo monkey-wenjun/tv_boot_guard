@@ -57,6 +57,19 @@ final class Config {
      * 孩子按了"我学会啦"才置 false。见 {@link StudyWords#gatePending}。
      */
     static final String KEY_STUDY_GATE_PENDING = "study_gate_pending";
+    /**
+     * 开机问答(早饭/刷牙/上学时间三题)还没过: 和认字页一样, 每次进入系统重新置 true,
+     * 三题都答"是"才置 false。见 {@link HabitQuizActivity} 与 {@link StudyWords#armGate}。
+     */
+    static final String KEY_HABIT_PENDING = "habit_pending";
+    /** 这三题答了什么(给家长看, 也会带进状态上报) */
+    static final String KEY_HABIT_ANSWERS = "habit_answers";
+    /** 禁看时段: 上学(默认工作日 8-16) / 睡觉(默认每天 20-24) */
+    static final String KEY_SCHOOL_START_HOUR = "school_start_hour";
+    static final String KEY_SCHOOL_END_HOUR = "school_end_hour";
+    static final String KEY_SCHOOL_WEEKDAYS_ONLY = "school_weekdays_only";
+    static final String KEY_NIGHT_START_HOUR = "night_start_hour";
+    static final String KEY_NIGHT_END_HOUR = "night_end_hour";
     /** 服务端告诉我们的"今天"(yyyy-MM-dd) 以及收到的墙钟时刻 */
     static final String KEY_STUDY_SERVER_DATE = "study_server_date";
     static final String KEY_STUDY_SERVER_DATE_AT = "study_server_date_at";
@@ -90,6 +103,13 @@ final class Config {
     static final String DEFAULT_PARENT_PASSWORD = "2468";
     /** 解锁后放行多久(分钟) */
     static final int DEFAULT_PARENT_PASS_MINUTES = 30;
+    /** 上学时段: 工作日 08:00–16:00 不许看(机主: 早上 8 点以后要上学) */
+    static final int DEFAULT_SCHOOL_START_HOUR = 8;
+    static final int DEFAULT_SCHOOL_END_HOUR = 16;
+    static final boolean DEFAULT_SCHOOL_WEEKDAYS_ONLY = true;
+    /** 睡觉时段: 每天 20:00–24:00 不许看(机主: 晚上 20 点以后不许看) */
+    static final int DEFAULT_NIGHT_START_HOUR = 20;
+    static final int DEFAULT_NIGHT_END_HOUR = 24;
 
     /** 屏幕提醒里显示的名字 */
     static final String WATCHER_NAME = "小宇";
