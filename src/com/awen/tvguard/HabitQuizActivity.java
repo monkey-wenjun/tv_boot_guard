@@ -52,6 +52,16 @@ public class HabitQuizActivity extends Activity {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
+    /**
+     * 这一轮实际要问哪几道(0=早饭 1=刷牙 2=上学时间)。
+     *
+     * 机主 2026-10-02: "下午 4 点以后不用问上学这道题了" —— 放学之后那题没意义,
+     * 就只问前两道。4 点这个界线跟着禁看时段的 school_end 走(默认 16 点)。
+     */
+    private int[] active = {0, 1, 2};
+    /** 这一轮问的是第几道(值取自 active) */
+    private int question = 0;
+
     private TextView progressView;
     private TextView promptView;
     private LinearLayout optionsRow;
@@ -66,7 +76,7 @@ public class HabitQuizActivity extends Activity {
         public void run() {
             long left = (lockedUntilElapsed - SystemClock.elapsedRealtime() + 999) / 1000;
             if (left > 0) {
-                feedbackView.setText(TODO[index] + "（还要等 " + left + " 秒）");
+                feedbackView.setText(TODO[question] + "（还要等 " + left + " 秒）");
                 handler.postDelayed(this, 1000L);
                 return;
             }
@@ -82,6 +92,10 @@ public class HabitQuizActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         running = true;
+        int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        active = hour < Prefs.schoolEndHour(this) ? new int[]{0, 1, 2} : new int[]{0, 1};
+        Log.i(Config.TAG, "开机问答: 现在 " + hour + " 点, 问 "
+                + active.length + " 道题" + (active.length < 3 ? "(放学后不问上学时间)" : ""));
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF0D1117));
         setContentView(buildUi());
         startQuiz();
@@ -148,10 +162,11 @@ public class HabitQuizActivity extends Activity {
     }
 
     private void showQuestion() {
+        question = active[index];
         feedbackView.setText("");
-        progressView.setText("第 " + (index + 1) + " 题 / 共 " + QUESTIONS.length + " 题");
-        promptView.setText(QUESTIONS[index]);
-        speak(QUESTIONS[index]);
+        progressView.setText("第 " + (index + 1) + " 题 / 共 " + active.length + " 题");
+        promptView.setText(QUESTIONS[question]);
+        speak(QUESTIONS[question]);
         optionsRow.removeAllViews();
         optionsRow.addView(option("是", true));
         optionsRow.addView(option("没有", false));
@@ -201,10 +216,10 @@ public class HabitQuizActivity extends Activity {
     }
 
     private void answer(boolean yes) {
-        record(index, yes);
+        record(question, yes);
         if (yes) {
             index++;
-            if (index >= QUESTIONS.length) {
+            if (index >= active.length) {
                 finishAllYes();
             } else {
                 showQuestion();
@@ -215,9 +230,9 @@ public class HabitQuizActivity extends Activity {
         int wait = Math.max(5, Prefs.studyWaitSeconds(this));
         lockedUntilElapsed = SystemClock.elapsedRealtime() + wait * 1000L;
         feedbackView.setTextColor(0xFFF85149);
-        feedbackView.setText("还没做完呀，" + TODO[index]);
-        speak("还没做完呀，" + TODO[index]);
-        Log.i(Config.TAG, "开机问答回答「没有」: " + SHORT[index] + ", 锁 " + wait + " 秒");
+        feedbackView.setText("还没做完呀，" + TODO[question]);
+        speak("还没做完呀，" + TODO[question]);
+        Log.i(Config.TAG, "开机问答回答「没有」: " + SHORT[question] + ", 锁 " + wait + " 秒");
         handler.removeCallbacks(waitTick);
         handler.postDelayed(waitTick, 1000L);
     }
