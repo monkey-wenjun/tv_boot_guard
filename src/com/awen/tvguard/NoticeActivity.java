@@ -20,14 +20,14 @@ import android.widget.TextView;
 import java.util.Locale;
 
 /**
- * 到点提示页 —— 标题 + 原因 + 大字倒计时 + 今日剩余, 没有按钮, 按返回也关不掉。
+ * 到点提示页 —— 标题 + 原因 + 今日剩余, 没有按钮, 按键也进不来。
  *
- * 时间用完/还在休息间隔里, 电视上先弹这一页倒计时十几秒, 然后再待机;
- * 否则小孩只会看到屏幕一黑, 不知道发生了什么。
+ * 2026-10-02 起这里是"停住"的那一页: 时间用完/还在休息间隔里, 就把这一页一直挂在
+ * 前台,**不再倒计时关机**(机主: "到点了别自动关机, 直接停那个页面好了")。家长在
+ * 手机上把额度/间隔放开, 或电视待机, 才会收掉(见 GuardService.beginHold / checkHold)。
  *
  * 布局套了一层 ScrollView: 以前全部文案塞在一个 52sp 的文本框里, 长文案
- * ("看够 N 分钟 + 休息 + 今日剩余") 会超出 1080p 屏高, 底行的倒计时被裁掉
- * 看不见。现在倒计时是独立的一行, 字号向内容总高度让步。
+ * ("看够 N 分钟 + 休息 + 今日剩余") 会超出 1080p 屏高, 底行被裁掉看不见。
  */
 public class NoticeActivity extends Activity {
     private static final String EXTRA_TEXT = "text";
@@ -36,10 +36,7 @@ public class NoticeActivity extends Activity {
     private static final int TITLE_COLOR = 0xFFF85149;
     private static final int TEXT_COLOR = 0xFFF0F6FC;
     private static final int DIM_COLOR = 0xFF8B949E;
-    /** 兜底: 待机没成功时别让提示页一直挂着 */
-    private static final long AUTO_FINISH_MS = 5 * 60_000L;
 
-    private final Handler handler = new Handler(Looper.getMainLooper());
     private TextView bodyView;
     private TextView countdownView;
     private static NoticeActivity current;
@@ -72,12 +69,6 @@ public class NoticeActivity extends Activity {
         setContentView(buildContentView());
         current = this;
         applyIntent(getIntent());
-        handler.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                finish();
-            }
-        }, AUTO_FINISH_MS);
     }
 
     @Override
@@ -96,11 +87,31 @@ public class NoticeActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        handler.removeCallbacksAndMessages(null);
         if (current == this) {
             current = null;
         }
         super.onDestroy();
+    }
+
+    /**
+     * 这一页现在是"停住"的那一页, 会长时间挂着, 所以按键跟看护页一样锁住:
+     * 只放行电源键(家长要能随手关电视), 其余一律吞掉 —— 不然孩子可以按电视
+     * 自己的设置/菜单键在提示页上翻出别的界面。
+     */
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        int code = event.getKeyCode();
+        if (code == android.view.KeyEvent.KEYCODE_POWER
+                || code == android.view.KeyEvent.KEYCODE_SLEEP
+                || code == android.view.KeyEvent.KEYCODE_WAKEUP
+                || code == android.view.KeyEvent.KEYCODE_SOFT_SLEEP) {
+            return super.dispatchKeyEvent(event);
+        }
+        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+            Log.i(Config.TAG, "提示页拦下按键: "
+                    + android.view.KeyEvent.keyCodeToString(code));
+        }
+        return true;   // 吞掉
     }
 
     @Override

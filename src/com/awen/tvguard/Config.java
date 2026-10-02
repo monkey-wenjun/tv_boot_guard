@@ -41,6 +41,14 @@ final class Config {
     static final String KEY_DAILY_DATE = "daily_date";
     static final String KEY_COOLDOWN_MINUTES = "cooldown_minutes";
     static final String KEY_COOLDOWN_UNTIL_WALL = "cooldown_until_wall";
+    /** 到点提示页上的关机倒计时(秒) */
+    static final String KEY_BLOCK_COUNTDOWN_SECONDS = "block_countdown_seconds";
+    /** 家长解锁用的密码(纯数字) */
+    static final String KEY_PARENT_PASSWORD = "parent_password";
+    /** 解锁之后放行多久(分钟), 这段时间看护不再拦、也不计时 */
+    static final String KEY_PARENT_PASS_MINUTES = "parent_pass_minutes";
+    /** 家长放行到什么时候(墙钟毫秒), 0 表示没放行 */
+    static final String KEY_PARENT_PASS_UNTIL_WALL = "parent_pass_until_wall";
     static final String KEY_STUDY_LEARNED_DATE = "study_learned_date";
     static final String KEY_STUDY_CUSTOM_DATE = "study_custom_date";
     static final String KEY_STUDY_CUSTOM_WORD = "study_custom_word";
@@ -76,6 +84,12 @@ final class Config {
     static final int DEFAULT_COOLDOWN_MINUTES = 30;
     /** 认字页"我学会啦"按钮要等多少秒才能点(家长可改, 0 = 不用等) */
     static final int DEFAULT_STUDY_WAIT_SECONDS = 60;
+    /** 到点后先倒计时这么久再关机(机主定的 5 分钟, 家长可以在这个时间里解锁) */
+    static final int DEFAULT_BLOCK_COUNTDOWN_SECONDS = 5 * 60;
+    /** 家长解锁的默认密码, 可以在手机上改(见 RemoteConfigServer / 调试 intent) */
+    static final String DEFAULT_PARENT_PASSWORD = "2468";
+    /** 解锁后放行多久(分钟) */
+    static final int DEFAULT_PARENT_PASS_MINUTES = 30;
 
     /** 屏幕提醒里显示的名字 */
     static final String WATCHER_NAME = "小宇";

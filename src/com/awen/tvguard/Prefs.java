@@ -97,6 +97,55 @@ final class Prefs {
         prefs(context).edit().putLong(Config.KEY_COOLDOWN_UNTIL_WALL, wallMillis).apply();
     }
 
+    /** 到点提示页的关机倒计时(秒), 家长可改(默认 5 分钟) */
+    static int blockCountdownSeconds(Context context) {
+        return prefs(context).getInt(Config.KEY_BLOCK_COUNTDOWN_SECONDS,
+                Config.DEFAULT_BLOCK_COUNTDOWN_SECONDS);
+    }
+
+    static void setBlockCountdownSeconds(Context context, int seconds) {
+        prefs(context).edit().putInt(Config.KEY_BLOCK_COUNTDOWN_SECONDS, seconds).apply();
+    }
+
+    /** 家长解锁密码(纯数字) */
+    static String parentPassword(Context context) {
+        String password = prefs(context).getString(Config.KEY_PARENT_PASSWORD,
+                Config.DEFAULT_PARENT_PASSWORD);
+        return password == null ? "" : password.trim();
+    }
+
+    static void setParentPassword(Context context, String password) {
+        prefs(context).edit().putString(Config.KEY_PARENT_PASSWORD, password).apply();
+    }
+
+    /** 解锁一次放行多少分钟 */
+    static int parentPassMinutes(Context context) {
+        return prefs(context).getInt(Config.KEY_PARENT_PASS_MINUTES,
+                Config.DEFAULT_PARENT_PASS_MINUTES);
+    }
+
+    static void setParentPassMinutes(Context context, int minutes) {
+        prefs(context).edit().putInt(Config.KEY_PARENT_PASS_MINUTES, minutes).apply();
+    }
+
+    /** 家长放行到什么时候(墙钟毫秒), 0 表示没放行 */
+    static long parentPassUntilWall(Context context) {
+        return prefs(context).getLong(Config.KEY_PARENT_PASS_UNTIL_WALL, 0L);
+    }
+
+    static void setParentPassUntilWall(Context context, long wallMillis) {
+        prefs(context).edit().putLong(Config.KEY_PARENT_PASS_UNTIL_WALL, wallMillis).apply();
+    }
+
+    /** 家长放行还剩多久(毫秒), 0 表示没在放行 */
+    static long parentPassLeftMs(Context context) {
+        long until = parentPassUntilWall(context);
+        if (until <= 0L) {
+            return 0L;
+        }
+        return Math.max(0L, until - System.currentTimeMillis());
+    }
+
     /** 最近一次"认完字"的日期(yyyy-MM-dd), 当天不再拦 */
     static String studyLearnedDate(Context context) {
         return prefs(context).getString(Config.KEY_STUDY_LEARNED_DATE, "");

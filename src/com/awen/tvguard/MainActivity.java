@@ -344,7 +344,7 @@ public class MainActivity extends Activity {
             showBlocked(block);
             // 超额/还在休息间隔: 提示页倒计时 10 秒后关机, 不能一直卡在这一页
             Log.i(Config.TAG, "现在不能看: " + block.replace('\n', ' ') + ", 倒计时后关机");
-            GuardService.sendCommand(this, GuardService.EXTRA_SHUTDOWN_BLOCKED);
+            GuardService.sendCommand(this, GuardService.EXTRA_HOLD_BLOCKED);
             return;
         }
         // 每次进入都先看今天的字: 开机、待机唤醒、家长重新打开, 都是这一页

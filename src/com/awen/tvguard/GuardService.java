@@ -26,23 +26,33 @@ import android.widget.TextView;
 import java.util.Locale;
 
 /**
- * 常驻前台服务: 电视处于唤醒态时累计开机时长, 到达阈值后逐级尝试关机。
+ * 常驻前台服务: 电视处于唤醒态时累计开机时长, 到达阈值后**停在提示页**(不再关机)。
  *
  * 计时只累计电视真正亮屏的时间 —— 一旦进入待机就复位, 下次唤醒重新计满阈值。
  * 进程若在待机时被挂起, tick 会出现超长间隔, 同样按"刚唤醒"处理, 避免把
  * 待机时间算进去。
+ *
+ * 2026-10-02 起, 到点不再是"倒计时 10 秒 -> 逐级关机", 而是把提示页一直挂在
+ * 前台(见 {@link #beginHold}); 家长从手机把额度/间隔放开, 或者电视待机再唤醒,
+ * 才会解除挂起。只有家长显式的关机指令还走关机(见 {@link #beginShutdown})。
  */
 public class GuardService extends Service {
     static final String EXTRA_RESET_TIMER = "reset_timer";
     static final String EXTRA_SHUTDOWN_NOW = "shutdown_now";
     static final String EXTRA_REARM_ALARM = "rearm_alarm";
     static final String EXTRA_RESTART_BILIBILI = "restart_bilibili";
-    static final String EXTRA_SHUTDOWN_BLOCKED = "shutdown_blocked";
+    /** 现在不能看(额度用完/还在休息): 停在提示页, **不关机**(见 beginHold)。 */
+    static final String EXTRA_HOLD_BLOCKED = "hold_blocked";
 
-    /** 关机原因, 决定提示页上写什么 */
-    private static final int SHUTDOWN_SESSION = 1;
-    private static final int SHUTDOWN_DAILY = 2;
-    private static final int SHUTDOWN_COOLDOWN = 3;
+    /**
+     * 提示页上写什么 + 要不要开始休息间隔。
+     *
+     * 前三个 2026-10-02 起不再关机, 只把提示页挂住(机主: "到点了别自动关机,
+     * 我自己想用都用不了, 直接停那个页面好了"); 只有 MANUAL(家长显式关机)还关。
+     */
+    private static final int BLOCK_SESSION = 1;
+    private static final int BLOCK_DAILY = 2;
+    private static final int BLOCK_COOLDOWN = 3;
     private static final int SHUTDOWN_MANUAL = 4;
 
     private static final int NOTIFICATION_ID = 1001;
@@ -102,6 +112,8 @@ public class GuardService extends Service {
     private int tickCount = 0;
     private int standbyTicks = 0;
     private boolean shuttingDown = false;
+    /** 到点了: 提示页挂在前台, 不关机, 也不再计时(见 beginHold) */
+    private boolean held = false;
     /** 最近一次观察到断网的墙钟时刻, 0 表示当前有网 */
     private long offlineSinceWall = 0;
     /** 关机提示页上正在显示的话(不含倒计时) */
@@ -221,9 +233,9 @@ public class GuardService extends Service {
             if (intent.getBooleanExtra(EXTRA_SHUTDOWN_NOW, false)) {
                 beginShutdown(SHUTDOWN_MANUAL);
             }
-            if (intent.getBooleanExtra(EXTRA_SHUTDOWN_BLOCKED, false)) {
-                // 唤醒时不允许看(今日用完 / 还没到间隔), 提示一句再待机
-                beginShutdown(DailyUsage.isExhausted(this) ? SHUTDOWN_DAILY : SHUTDOWN_COOLDOWN);
+            if (intent.getBooleanExtra(EXTRA_HOLD_BLOCKED, false)) {
+                // 唤醒时不允许看(今日用完 / 还没到间隔): 停在提示页, 不关机
+                beginHold(DailyUsage.isExhausted(this) ? BLOCK_DAILY : BLOCK_COOLDOWN);
             }
             if (intent.getBooleanExtra(EXTRA_REARM_ALARM, false) && countingSince != 0) {
                 // 改了额度, 重新登记关机闹钟
@@ -259,6 +271,10 @@ public class GuardService extends Service {
         trackNetwork();
 
         if (shuttingDown) {
+            return;
+        }
+        if (held) {
+            checkHold();
             return;
         }
         Prefs.setLastTickElapsed(this, now);
@@ -305,7 +321,7 @@ public class GuardService extends Service {
             String block = PlayGate.blockReason(this);
             if (block != null) {
                 Log.i(Config.TAG, "电视从待机唤醒, 但现在不能看: " + oneLine(block));
-                beginShutdown(DailyUsage.isExhausted(this) ? SHUTDOWN_DAILY : SHUTDOWN_COOLDOWN);
+                beginHold(DailyUsage.isExhausted(this) ? BLOCK_DAILY : BLOCK_COOLDOWN);
                 return;
             }
             // 唤醒时 ROM 会在网卡重连之前 1 秒就把哔哩哔哩拉起来, 那一次必定
@@ -378,7 +394,7 @@ public class GuardService extends Service {
         if (DailyUsage.isExhausted(this)) {
             Log.i(Config.TAG, "今日累计 " + Formats.duration(DailyUsage.usedMs(this))
                     + " 达到上限");
-            beginShutdown(SHUTDOWN_DAILY);
+            beginHold(BLOCK_DAILY);
             return;
         }
 
@@ -397,10 +413,10 @@ public class GuardService extends Service {
         long limitMs = Prefs.limitMinutes(this) * 60_000L;
         publishStatus(awakeMs, limitMs);
 
-        // 到点就关机, 不管这一集播没播完
+        // 到点就停在这一页, 不管这一集播没播完(不再关机)
         if (awakeMs >= limitMs) {
             Log.i(Config.TAG, "已开机 " + awakeMs / 60_000 + " 分钟, 达到阈值");
-            beginShutdown(SHUTDOWN_SESSION);
+            beginHold(BLOCK_SESSION);
         }
     }
 
@@ -546,6 +562,81 @@ public class GuardService extends Service {
                 new Intent(this, GuardAlarmReceiver.class), PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
+    /**
+     * 到点了: **不关机**, 只把提示页挂在前台停住(机主 2026-10-02 的要求)。
+     *
+     * 以前这里会倒计时 10 秒再逐级关机, 结果是"家长自己想看会儿也看不成" ——
+     * 尤其当日额度用完时唤醒也关, 电视开了就灭, 根本用不了。现在改成:
+     *   · 提示页一直挂着(NoticeActivity 不再 5 分钟自动消失), 孩子点不进哔哩哔哩;
+     *   · 期间不计时, 也不闹;
+     *   · 家长在手机上把额度/间隔放开(PlayGate 放行) 或等过零点 -> 自动解除,
+     *     照常把哔哩哔哩拉起来;
+     *   · 电视待机 -> 也解除(下次唤醒重新判一遍, 该拦还是拦)。
+     */
+    private void beginHold(int reason) {
+        if (held) {
+            return;
+        }
+        held = true;
+        watchingSession = false;
+        // 拉起流程要是还在跑, 会把提示页顶掉, 先取消
+        BilibiliLauncher.cancel();
+        if (reason == BLOCK_SESSION) {
+            // 这一轮看完了: 照旧开始计时"休息间隔", 下次唤醒先看间隔够不够
+            PlayGate.startCooldown(this);
+        }
+        currentNotice = buildNotice(reason);
+        Log.i(Config.TAG, "到点了, 停在提示页(不关机): " + oneLine(currentNotice));
+        publishStatus(oneLine(currentNotice));
+        showHoldNotice(true);
+    }
+
+    /** 把提示页顶到前台; first 只是决定要不要打日志(挂住期间会反复顶) */
+    private void showHoldNotice(boolean first) {
+        setTimerBadgeVisible(false);
+        NoticeActivity.show(this, currentNotice, "");
+        if (first) {
+            Log.i(Config.TAG, "提示页已停住, 等家长放开额度或电视待机");
+        }
+    }
+
+    /**
+     * 挂住期间的 tick(5 秒一次): 提示页掉出去就顶回来; 能看了/待机了才解除。
+     *
+     * "掉出去"包括孩子按主页键跑到桌面、或者自己点开哔哩哔哩 —— 都不许, 顶回来。
+     * 家长要自己看的时候走手机 App 放开额度, 那样下一轮 tick 就直接放行。
+     */
+    private void checkHold() {
+        if (!isInteractive()) {
+            releaseHold("电视待机");
+            return;
+        }
+        if (PlayGate.blockReason(this) == null) {
+            releaseHold("额度/间隔已放开");
+            // 和"从待机唤醒"同一条路: 等网络就绪再把哔哩哔哩拉起来
+            BilibiliLauncher.launchDelayed(this);
+            return;
+        }
+        String foreground = ForegroundApp.currentPackage(this);
+        if (!Config.PACKAGE_NAME.equals(foreground)) {
+            Log.i(Config.TAG, "提示页掉出前台(现在是 " + foreground + "), 顶回来");
+            showHoldNotice(false);
+        }
+    }
+
+    /** 解除"停在提示页": 收掉页面, 计时归零 */
+    private void releaseHold(String reason) {
+        if (!held) {
+            return;
+        }
+        held = false;
+        currentNotice = null;
+        NoticeActivity.hide();
+        resetTimer(reason);
+        Log.i(Config.TAG, "解除\"停在提示页\": " + reason);
+    }
+
+    /** 家长显式关机(手机/调试指令): 这一条还是真关, 倒计时后逐级尝试。 */
     private void beginShutdown(int reason) {
         if (shuttingDown) {
             return;
@@ -554,7 +645,7 @@ public class GuardService extends Service {
         watchingSession = false;
         // 拉起流程要是还在跑, 会把提示页顶掉, 先取消
         BilibiliLauncher.cancel();
-        if (reason == SHUTDOWN_SESSION) {
+        if (reason == BLOCK_SESSION) {
             // 这一轮看完了: 开始计时"休息间隔", 下次唤醒先看间隔够不够
             PlayGate.startCooldown(this);
         }
@@ -574,10 +665,10 @@ public class GuardService extends Service {
     }
 
     private String buildNotice(int reason) {
-        if (reason == SHUTDOWN_DAILY) {
+        if (reason == BLOCK_DAILY) {
             return "今天的时间已经用完啦\n\n明天再来吧\n（每天 0 点自动重置）";
         }
-        if (reason == SHUTDOWN_COOLDOWN) {
+        if (reason == BLOCK_COOLDOWN) {
             return "休息一下\n\n还要等 " + Formats.duration(PlayGate.cooldownRemainingMs(this))
                     + " 才能再看";
         }
@@ -678,7 +769,7 @@ public class GuardService extends Service {
      * 开关由 5 秒的 tick 决定, 秒数由角标自己的 1 秒定时器刷。
      */
     private void updateTimerBadge() {
-        setTimerBadgeVisible(countingSince != 0 && !shuttingDown);
+        setTimerBadgeVisible(countingSince != 0 && !shuttingDown && !held);
     }
 
     private void setTimerBadgeVisible(boolean visible) {
