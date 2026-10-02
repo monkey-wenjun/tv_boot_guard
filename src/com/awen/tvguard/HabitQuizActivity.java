@@ -91,7 +91,26 @@ public class HabitQuizActivity extends Activity {
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         running = false;
+        HanziVoice.stop();     // 这一页的声音跟页面一起收
         super.onDestroy();
+    }
+
+    /**
+     * 把题目念出来(机主: "这三句话也念 tts")。
+     *
+     * 走的是认字页同一套: 电视上没装中文语音包, 系统 TTS 念不了中文, 所以用
+     * {@link HanziVoice}(服务端合成 + 本地缓存), 断网时静默跳过, 不挡答题。
+     */
+    private void speak(final String text) {
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                HanziVoice.play(HabitQuizActivity.this, text, null, null);
+            }
+        }, "habit-voice").start();
     }
 
     private View buildUi() {
@@ -132,6 +151,7 @@ public class HabitQuizActivity extends Activity {
         feedbackView.setText("");
         progressView.setText("第 " + (index + 1) + " 题 / 共 " + QUESTIONS.length + " 题");
         promptView.setText(QUESTIONS[index]);
+        speak(QUESTIONS[index]);
         optionsRow.removeAllViews();
         optionsRow.addView(option("是", true));
         optionsRow.addView(option("没有", false));
@@ -143,13 +163,14 @@ public class HabitQuizActivity extends Activity {
     private Button option(final String label, final boolean yes) {
         final Button button = new Button(this);
         button.setText(label);
-        button.setTextSize(56);
-        button.setMinWidth(320);
+        // 别做那么大: 之前 56sp/最小 320dp, 1080p 电视上是一整块占半屏(机主嫌大)
+        button.setTextSize(34);
+        button.setMinWidth(190);
         button.setAllCaps(false);
         button.setTextColor(0xFFE6EDF3);
         button.setBackground(gradient(0xFF2B3038, 0xFF454C56));
         button.setFocusable(true);
-        button.setPadding(40, 20, 40, 20);
+        button.setPadding(28, 10, 28, 10);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         params.leftMargin = 44;
@@ -195,6 +216,7 @@ public class HabitQuizActivity extends Activity {
         lockedUntilElapsed = SystemClock.elapsedRealtime() + wait * 1000L;
         feedbackView.setTextColor(0xFFF85149);
         feedbackView.setText("还没做完呀，" + TODO[index]);
+        speak("还没做完呀，" + TODO[index]);
         Log.i(Config.TAG, "开机问答回答「没有」: " + SHORT[index] + ", 锁 " + wait + " 秒");
         handler.removeCallbacks(waitTick);
         handler.postDelayed(waitTick, 1000L);
@@ -223,6 +245,7 @@ public class HabitQuizActivity extends Activity {
         promptView.setText("现在去认今天的字吧");
         feedbackView.setTextColor(0xFF3FD06A);
         feedbackView.setText("开始认字…");
+        speak("都答完了，真棒！现在去认今天的字吧");
         optionsRow.removeAllViews();
         setResult(RESULT_OK);
         handler.postDelayed(new Runnable() {

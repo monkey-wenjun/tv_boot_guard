@@ -557,12 +557,12 @@ public class NoticeActivity extends Activity {
         Button button = new Button(this);
         button.setText(label);
         button.setAllCaps(false);
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
         button.setFocusable(true);
         float density = getResources().getDisplayMetrics().density;
         GridLayout.LayoutParams params = new GridLayout.LayoutParams();
-        params.width = (int) (104 * density);
-        params.height = (int) (60 * density);
+        params.width = (int) (86 * density);
+        params.height = (int) (50 * density);
         params.setMargins((int) (5 * density), (int) (5 * density),
                 (int) (5 * density), (int) (5 * density));
         button.setLayoutParams(params);

@@ -125,6 +125,10 @@ public class MainActivity extends Activity {
     private boolean showingBlocked;
     /** "我学会啦"按钮还要等多少秒才能点 */
     private int waitRemaining = 0;
+    /** 认字页还没露出来时被压下来的那段引导语(等页面真显示再念) */
+    private boolean gateIntroPending = false;
+    private String gateIntroWord;
+    private String gateIntroSentence;
     private final Runnable waitTick = new Runnable() {
         @Override
         public void run() {
@@ -397,6 +401,12 @@ public class MainActivity extends Activity {
         learnedButton.setVisibility(View.VISIBLE);
         gateSection.setVisibility(View.VISIBLE);
         statusSection.setVisibility(View.GONE);
+        // 认字页露出来了: 之前因为"开机问答还没答完"压下来的那段声音现在补上
+        if (gateIntroPending) {
+            gateIntroPending = false;
+            Log.i(Config.TAG, "认字页露出来了, 补念引导语");
+            playIntroNow(gateIntroWord, gateIntroSentence);
+        }
         if (!alreadyShowing) {
             startWaitCountdown();
             Log.i(Config.TAG, "今天要认的字: " + word + ", 认完才开哔哩哔哩");
@@ -497,6 +507,21 @@ public class MainActivity extends Activity {
      * 音频拿不到也照常开始写，不能因为网络把认字页卡住。
      */
     private void playIntro(final String word, final String sentence) {
+        // 认字页还没露出来就先别念: 开机时是先答三道题, 那会儿 MainActivity 已经在
+        // 后面建好了, 声音会从答题页上冒出来(机主 2026-10-02: "我在第一页怎么认字
+        // 的声音就出来了")。压着, 等 showGate() 真把认字页摆出来再补念。
+        if (Prefs.habitPending(this) || gateSection == null
+                || gateSection.getVisibility() != View.VISIBLE) {
+            gateIntroPending = true;
+            gateIntroWord = word;
+            gateIntroSentence = sentence;
+            Log.i(Config.TAG, "认字页还没露出来(开机问答没答完), 先不念：" + word);
+            return;
+        }
+        playIntroNow(word, sentence);
+    }
+
+    private void playIntroNow(final String word, final String sentence) {
         // 不再单独念一遍字：引导语里已经说了"今天要认的字是X，跟着我念三遍…"
         final String spoken = sentence == null ? "" : sentence;
         // 例句前面加一句引子，合成成一段（缓存键就是这段文本）
