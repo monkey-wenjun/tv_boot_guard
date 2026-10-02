@@ -342,8 +342,10 @@ public class MainActivity extends Activity {
         String block = PlayGate.blockReason(this);
         if (block != null) {
             showBlocked(block);
-            // 超额/还在休息间隔: 提示页倒计时 10 秒后关机, 不能一直卡在这一页
-            Log.i(Config.TAG, "现在不能看: " + block.replace('\n', ' ') + ", 倒计时后关机");
+            // 超额/还在休息间隔: 提示页挂住倒计时(默认 5 分钟), 到点关机; 这中间家长
+            // 可以答题+密码解锁
+            Log.i(Config.TAG, "现在不能看: " + block.replace('\n', ' ')
+                    + ", 停在提示页倒计时 " + Prefs.blockCountdownSeconds(this) + " 秒");
             GuardService.sendCommand(this, GuardService.EXTRA_HOLD_BLOCKED);
             return;
         }
@@ -715,7 +717,13 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 调试用: --ez restart_bilibili true / --ez show_notice true / --ez reset_study true */
+    /**
+     * 调试/家长用(都是 adb 或家长自己在电视上敲):
+     *   --ez restart_bilibili true   --ez show_notice true   --ez reset_study true
+     *   --es parent_password 1234    改家长解锁密码
+     *   --ei parent_pass_minutes 30  解锁后放行多久
+     *   --ei block_countdown_seconds 300   到点后的关机倒计时
+     */
     private void applyDebugCommands() {
         if (getIntent().getBooleanExtra(GuardService.EXTRA_RESTART_BILIBILI, false)) {
             GuardService.sendCommand(this, GuardService.EXTRA_RESTART_BILIBILI);
@@ -724,7 +732,24 @@ public class MainActivity extends Activity {
             GuardService.sendCommand(this, GuardService.EXTRA_SHUTDOWN_NOW);
         }
         if (getIntent().getBooleanExtra("show_notice", false)) {
-            NoticeActivity.show(this, "电视看护\n\n这是一条测试提示", "10 秒后关机");
+            NoticeActivity.show(this, "电视看护\n\n这是一条测试提示",
+                    Formats.duration(Prefs.blockCountdownSeconds(this) * 1000L) + " 后关机",
+                    true);
+        }
+        String password = getIntent().getStringExtra("parent_password");
+        if (password != null && !password.trim().isEmpty()) {
+            Prefs.setParentPassword(this, password.trim());
+            Log.i(Config.TAG, "家长解锁密码已更新");
+        }
+        int passMinutes = getIntent().getIntExtra("parent_pass_minutes", 0);
+        if (passMinutes > 0) {
+            Prefs.setParentPassMinutes(this, passMinutes);
+            Log.i(Config.TAG, "家长解锁放行时长已设为 " + passMinutes + " 分钟");
+        }
+        int countdownSeconds = getIntent().getIntExtra("block_countdown_seconds", 0);
+        if (countdownSeconds >= 30) {
+            Prefs.setBlockCountdownSeconds(this, countdownSeconds);
+            Log.i(Config.TAG, "到点后的关机倒计时已设为 " + countdownSeconds + " 秒");
         }
         if (getIntent().getBooleanExtra("reset_study", false)) {
             // 让今天的字重新认一遍(调试/家长抽查用)

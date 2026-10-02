@@ -43,6 +43,8 @@ public class GuardService extends Service {
     static final String EXTRA_RESTART_BILIBILI = "restart_bilibili";
     /** 现在不能看(额度用完/还在休息): 停在提示页, **不关机**(见 beginHold)。 */
     static final String EXTRA_HOLD_BLOCKED = "hold_blocked";
+    /** 家长在提示页上答对数学题 + 输入对密码: 解锁放行(见 parentUnlock)。 */
+    static final String EXTRA_PARENT_UNLOCK = "parent_unlock";
 
     /**
      * 提示页上写什么 + 要不要开始休息间隔。
@@ -61,6 +63,8 @@ public class GuardService extends Service {
     private static final long SHUTDOWN_RETRY_MS = 10000L;
     /** 关机前的倒计时秒数, 提示页上每秒刷新一次 */
     private static final int SHUTDOWN_COUNTDOWN_SECONDS = 10;
+    /** 家长解锁面板最多能把关机倒计时暂停多久(免得小孩开着面板一直耗) */
+    private static final long MAX_UNLOCK_PANEL_PAUSE_MS = 5 * 60_000L;
     private static final long COUNTDOWN_STEP_MS = 1000L;
     private static final int MAX_SHUTDOWN_ATTEMPTS = 3;
     /** 每隔这么多个 tick 重新登记一次持久化任务(5 秒 × 60 = 5 分钟) */
@@ -114,6 +118,10 @@ public class GuardService extends Service {
     private boolean shuttingDown = false;
     /** 到点了: 提示页挂在前台, 不关机, 也不再计时(见 beginHold) */
     private boolean held = false;
+    /** 挂起的原因, 决定提示页文字(倒计时结束后关机时还要用) */
+    private int holdReason = 0;
+    /** 这一轮倒计时页面上给不给家长解锁(到点挂起给, 家长自己按的关机不给) */
+    private boolean countdownAllowsUnlock = false;
     /** 最近一次观察到断网的墙钟时刻, 0 表示当前有网 */
     private long offlineSinceWall = 0;
     /** 关机提示页上正在显示的话(不含倒计时) */
@@ -123,12 +131,23 @@ public class GuardService extends Service {
     private final Runnable countdownStep = new Runnable() {
         @Override
         public void run() {
-            if (!shuttingDown) {
+            if (shuttingDown) {
+                return;
+            }
+            if (!held) {
+                return;
+            }
+            // 家长正在解锁面板上答题/输密码: 先把倒计时停住, 免得输到一半关机;
+            // 但最多停 MAX_UNLOCK_PANEL_PAUSE_MS, 之后照常走完关机
+            if (NoticeActivity.isUnlockPanelOpen()
+                    && SystemClock.elapsedRealtime() - NoticeActivity.unlockPanelOpenedAt()
+                    < MAX_UNLOCK_PANEL_PAUSE_MS) {
+                handler.postDelayed(this, COUNTDOWN_STEP_MS);
                 return;
             }
             countdownLeft--;
             if (countdownLeft <= 0) {
-                attemptShutdown(1);
+                shutdownAfterCountdown();
                 return;
             }
             showCountdownNotice();
@@ -236,6 +255,10 @@ public class GuardService extends Service {
             if (intent.getBooleanExtra(EXTRA_HOLD_BLOCKED, false)) {
                 // 唤醒时不允许看(今日用完 / 还没到间隔): 停在提示页, 不关机
                 beginHold(DailyUsage.isExhausted(this) ? BLOCK_DAILY : BLOCK_COOLDOWN);
+            }
+            if (intent.getBooleanExtra(EXTRA_PARENT_UNLOCK, false)) {
+                // 提示页上答对数学题 + 输对家长密码
+                parentUnlock();
             }
             if (intent.getBooleanExtra(EXTRA_REARM_ALARM, false) && countingSince != 0) {
                 // 改了额度, 重新登记关机闹钟
@@ -578,6 +601,7 @@ public class GuardService extends Service {
             return;
         }
         held = true;
+        holdReason = reason;
         watchingSession = false;
         // 拉起流程要是还在跑, 会把提示页顶掉, 先取消
         BilibiliLauncher.cancel();
@@ -586,17 +610,25 @@ public class GuardService extends Service {
             PlayGate.startCooldown(this);
         }
         currentNotice = buildNotice(reason);
-        Log.i(Config.TAG, "到点了, 停在提示页(不关机): " + oneLine(currentNotice));
-        publishStatus(oneLine(currentNotice));
+        // 先给 5 分钟(可配)倒计时, 家长在这个窗口里可以答题+密码解锁; 到点还是关机
+        countdownLeft = Math.max(30, Prefs.blockCountdownSeconds(this));
+        countdownAllowsUnlock = true;
+        Log.i(Config.TAG, "到点了, 停在提示页倒计时 " + countdownLeft + " 秒后关机: "
+                + oneLine(currentNotice));
+        publishStatus(oneLine(currentNotice) + " · " + countdownLeft + " 秒后关机");
         showHoldNotice(true);
+        handler.removeCallbacks(countdownStep);
+        handler.postDelayed(countdownStep, COUNTDOWN_STEP_MS);
     }
 
     /** 把提示页顶到前台; first 只是决定要不要打日志(挂住期间会反复顶) */
     private void showHoldNotice(boolean first) {
         setTimerBadgeVisible(false);
-        NoticeActivity.show(this, currentNotice, "");
+        String tail = countdownLeft > 0
+                ? Formats.duration(countdownLeft * 1000L) + " 后关机" : "正在关机…";
+        NoticeActivity.show(this, currentNotice, tail, true);
         if (first) {
-            Log.i(Config.TAG, "提示页已停住, 等家长放开额度或电视待机");
+            Log.i(Config.TAG, "提示页已停住, 家长可答题+密码解锁, 或放开额度");
         }
     }
 
@@ -618,10 +650,41 @@ public class GuardService extends Service {
             return;
         }
         String foreground = ForegroundApp.currentPackage(this);
-        if (!Config.PACKAGE_NAME.equals(foreground)) {
+        // 前台读不到(GET_USAGE_STATS 没授权)时不要瞎顶: 那种情况下一直顶会变成每 5 秒
+        // 一次 startActivity。真跑掉了也有 46 上的巡检守护兜底拉回看护页。
+        if (foreground != null && !foreground.isEmpty()
+                && !Config.PACKAGE_NAME.equals(foreground)) {
             Log.i(Config.TAG, "提示页掉出前台(现在是 " + foreground + "), 顶回来");
             showHoldNotice(false);
         }
+    }
+
+    /** 倒计时走完: 该关的还是要关(提示页上"正在关机…", 然后逐级尝试)。 */
+    private void shutdownAfterCountdown() {
+        held = false;
+        shuttingDown = true;
+        watchingSession = false;
+        BilibiliLauncher.cancel();
+        Log.i(Config.TAG, "倒计时结束, 开始关机");
+        publishStatus("正在关机…");
+        attemptShutdown(1);
+    }
+
+    /**
+     * 家长解锁: 提示页上先答对一道随机数学题, 再输对家长密码。
+     *
+     * 解锁后放行 Prefs.parentPassMinutes() 分钟: 期间不计时、不拦(PlayGate 放行),
+     * 到点自动恢复原来的额度策略。这次不算"看完了", 所以不动休息间隔。
+     */
+    private void parentUnlock() {
+        long minutes = Math.max(1, Prefs.parentPassMinutes(this));
+        handler.removeCallbacks(countdownStep);
+        Prefs.setParentPassUntilWall(this, System.currentTimeMillis() + minutes * 60_000L);
+        Log.i(Config.TAG, "家长解锁: 放行 " + minutes + " 分钟");
+        releaseHold("家长解锁");
+        shuttingDown = false;
+        publishStatus("家长放行中, 还剩 " + Formats.duration(minutes * 60_000L));
+        BilibiliLauncher.launchDelayed(this);
     }
 
     /** 解除"停在提示页": 收掉页面, 计时归零 */
@@ -655,13 +718,15 @@ public class GuardService extends Service {
         publishStatus(oneLine(notice));
         // 先倒计时再关机, 免得小孩只看到屏幕一黑
         countdownLeft = SHUTDOWN_COUNTDOWN_SECONDS;
+        countdownAllowsUnlock = false;
         showCountdownNotice();
         handler.postDelayed(countdownStep, COUNTDOWN_STEP_MS);
     }
 
     /** 提示页文字 = 关机原因 + 剩余秒数, 每秒刷一次 */
     private void showCountdownNotice() {
-        NoticeActivity.show(this, currentNotice, countdownLeft + " 秒后关机");
+        NoticeActivity.show(this, currentNotice,
+                Formats.duration(countdownLeft * 1000L) + " 后关机", countdownAllowsUnlock);
     }
 
     private String buildNotice(int reason) {
@@ -692,7 +757,7 @@ public class GuardService extends Service {
         Log.i(Config.TAG, "关机尝试 " + attempt + "/" + MAX_SHUTDOWN_ATTEMPTS);
         // 倒计时走完后别再挂着"10 秒后关机"不动: 提示页改成"正在关机…"并一直顶在
         // 前面, 直到屏幕真的黑掉(否则中间会露出海信那张空白息屏页, 看着像"清空了")
-        NoticeActivity.show(this, currentNotice, "正在关机…");
+        NoticeActivity.show(this, currentNotice, "正在关机…", false);
         applyShutdownMethod(attempt);
         handler.postDelayed(new Runnable() {
             @Override

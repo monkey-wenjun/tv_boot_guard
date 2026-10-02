@@ -8,43 +8,83 @@ import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.GridLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.Locale;
+import java.util.Random;
 
 /**
- * 到点提示页 —— 标题 + 原因 + 今日剩余, 没有按钮, 按键也进不来。
+ * 到点提示页 —— 标题 + 原因 + 关机倒计时 + 今日剩余, 外加一条家长解锁的路。
  *
- * 2026-10-02 起这里是"停住"的那一页: 时间用完/还在休息间隔里, 就把这一页一直挂在
- * 前台,**不再倒计时关机**(机主: "到点了别自动关机, 直接停那个页面好了")。家长在
- * 手机上把额度/间隔放开, 或电视待机, 才会收掉(见 GuardService.beginHold / checkHold)。
+ * 2026-10-02 起的行为(机主定的): 到点先在这一页上倒计时 **5 分钟**(可配), 到点还是关机;
+ * 家长要自己看, 就在这一页上解锁 —— 先答对一道随机数学题, 再输对家长密码, 解锁后
+ * 放行半小时(见 GuardService.parentUnlock)。
  *
- * 布局套了一层 ScrollView: 以前全部文案塞在一个 52sp 的文本框里, 长文案
- * ("看够 N 分钟 + 休息 + 今日剩余") 会超出 1080p 屏高, 底行被裁掉看不见。
+ * 入口: 电视上按遥控器【确定】(或方向键走到「家长解锁」按钮上按确定), 触屏设备上
+ * 点「家长解锁」按钮或点这一页任意位置。
+ *
+ * 锁键跟看护页一致: 只放行电源键和"打开解锁面板/面板里导航"要用的键, 其余吞掉
+ * (不然孩子能按电视自己的设置键在提示页上翻出别的界面)。面板开着时关机倒计时会在
+ * 服务里暂停(最多停 5 分钟), 免得家长输到一半电视关了。
  */
 public class NoticeActivity extends Activity {
     private static final String EXTRA_TEXT = "text";
     private static final String EXTRA_COUNTDOWN = "countdown";
+    private static final String EXTRA_UNLOCK = "unlock";
     private static final int BACKGROUND_COLOR = 0xFF0D1117;
     private static final int TITLE_COLOR = 0xFFF85149;
     private static final int TEXT_COLOR = 0xFFF0F6FC;
     private static final int DIM_COLOR = 0xFF8B949E;
+    private static final int MAX_STRIKES = 3;
 
-    private TextView bodyView;
-    private TextView countdownView;
+    /** 家长解锁面板开着没有 —— 服务据此暂停关机倒计时(同进程, 直接读静态量) */
+    private static volatile boolean unlockPanelOpen = false;
+    private static volatile long unlockPanelOpenedAt = 0L;
+
+    private static final Random RANDOM = new Random();
+
+    /** 当前这一页 */
     private static NoticeActivity current;
 
-    static void show(Context context, String text, String countdown) {
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private View blockSection;
+    private View unlockSection;
+    private TextView bodyView;
+    private TextView countdownView;
+    /** 家长解锁入口: 电视上遥控器按确定也行, 手机上直接点这个按钮(手机没有确定键) */
+    private View unlockButton;
+    private TextView questionView;
+    private TextView inputView;
+    private TextView messageView;
+
+    /** 这一页允不允许家长解锁(家长自己发起的关机不给解) */
+    private boolean unlockOffered = false;
+    /** 0 = 面板关着, 1 = 出数学题, 2 = 输家长密码 */
+    private int stage = 0;
+    private int strike = 0;
+    private String input = "";
+    private int qa;
+    private int qb;
+    private int qOp;          // 0 = +, 1 = -, 2 = ×
+    private int qAnswer;
+
+    static void show(Context context, String text, String countdown, boolean unlock) {
         Intent intent = new Intent(context, NoticeActivity.class);
         intent.putExtra(EXTRA_TEXT, text);
         intent.putExtra(EXTRA_COUNTDOWN, countdown);
+        intent.putExtra(EXTRA_UNLOCK, unlock);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         try {
             context.startActivity(intent);
@@ -53,12 +93,20 @@ public class NoticeActivity extends Activity {
         }
     }
 
-    /** 关机失败/重新计时时把提示页收掉 */
+    /** 关机失败 / 重新计时 / 家长解锁: 把提示页收掉 */
     static void hide() {
         NoticeActivity activity = current;
         if (activity != null) {
             activity.finish();
         }
+    }
+
+    static boolean isUnlockPanelOpen() {
+        return unlockPanelOpen;
+    }
+
+    static long unlockPanelOpenedAt() {
+        return unlockPanelOpenedAt;
     }
 
     @Override
@@ -83,40 +131,249 @@ public class NoticeActivity extends Activity {
         String countdown = extract(intent, EXTRA_COUNTDOWN);
         countdownView.setText(countdown);
         countdownView.setVisibility(countdown.isEmpty() ? View.GONE : View.VISIBLE);
+        boolean unlock = intent != null && intent.getBooleanExtra(EXTRA_UNLOCK, false);
+        if (unlock != unlockOffered) {
+            unlockOffered = unlock;
+            closePanel();
+        }
+        unlockButton.setVisibility(unlockOffered && stage == 0 ? View.VISIBLE : View.GONE);
     }
 
     @Override
     protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
         if (current == this) {
             current = null;
         }
+        unlockPanelOpen = false;
         super.onDestroy();
     }
 
     /**
-     * 这一页现在是"停住"的那一页, 会长时间挂着, 所以按键跟看护页一样锁住:
-     * 只放行电源键(家长要能随手关电视), 其余一律吞掉 —— 不然孩子可以按电视
-     * 自己的设置/菜单键在提示页上翻出别的界面。
+     * 锁键: 电源键放行(家长随手能关电视); 这一页上其余按键都不往外走。
+     *
+     * 面板关着时: 按确定(或直接按数字)打开面板, 返回键吞掉。
+     * 面板开着时: 数字/退格自己收, 方向键和确定放给面板上的按钮, 返回关面板。
      */
     @Override
-    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+    public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
-        if (code == android.view.KeyEvent.KEYCODE_POWER
-                || code == android.view.KeyEvent.KEYCODE_SLEEP
-                || code == android.view.KeyEvent.KEYCODE_WAKEUP
-                || code == android.view.KeyEvent.KEYCODE_SOFT_SLEEP) {
+        if (code == KeyEvent.KEYCODE_POWER || code == KeyEvent.KEYCODE_SLEEP
+                || code == KeyEvent.KEYCODE_WAKEUP || code == KeyEvent.KEYCODE_SOFT_SLEEP) {
             return super.dispatchKeyEvent(event);
         }
-        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
-            Log.i(Config.TAG, "提示页拦下按键: "
-                    + android.view.KeyEvent.keyCodeToString(code));
+
+        if (stage != 0) {
+            if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    closePanel();
+                }
+                return true;
+            }
+            int digit = digitOf(code);
+            if (digit >= 0) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    appendDigit(digit);
+                }
+                return true;
+            }
+            if (code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_FORWARD_DEL) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    backspace();
+                }
+                return true;
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+                    || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                // 遥控器"确定" = 提交。不能放给面板上的按钮: 焦点正好停在某个数字上时,
+                // 按确定会变成又输一个数字(App 这边填答案用的是遥控器数字键)
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    submit();
+                }
+                return true;
+            }
+            // 方向键还是放给面板(触屏/按键走位用), 数字键上面已经吃掉
+            return super.dispatchKeyEvent(event);
+        }
+
+        if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+                || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && unlockOffered) {
+                openPanel();
+            }
+            return true;
+        }
+        int digit = digitOf(code);
+        if (digit >= 0 && unlockOffered) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                openPanel();
+                appendDigit(digit);
+            }
+            return true;
+        }
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            Log.i(Config.TAG, "提示页拦下按键: " + KeyEvent.keyCodeToString(code));
         }
         return true;   // 吞掉
     }
 
     @Override
     public void onBackPressed() {
-        // 故意什么都不做: 这一页是通知, 不是能随便关掉的弹窗
+        // 故意什么都不做: 这一页不是能随便关掉的弹窗(面板开着时由 dispatchKeyEvent 收)
+    }
+
+    // ---- 家长解锁面板 ----
+
+    private void openPanel() {
+        if (!unlockOffered) {
+            return;
+        }
+        strike = 0;
+        newQuestion();
+        stage = 1;
+        input = "";
+        messageView.setText("答对这道题再输家长密码");
+        blockSection.setVisibility(View.GONE);
+        unlockSection.setVisibility(View.VISIBLE);
+        unlockPanelOpen = true;
+        unlockPanelOpenedAt = SystemClock.elapsedRealtime();
+        Log.i(Config.TAG, "打开家长解锁面板(" + questionText() + ")");
+        renderPanel();
+    }
+
+    private void closePanel() {
+        stage = 0;
+        input = "";
+        unlockPanelOpen = false;
+        if (blockSection != null && unlockSection != null) {
+            unlockSection.setVisibility(View.GONE);
+            blockSection.setVisibility(View.VISIBLE);
+            unlockButton.setVisibility(unlockOffered ? View.VISIBLE : View.GONE);
+            messageView.setText("");
+        }
+    }
+
+    /** 随机出一道题: 两位数×一位数 / 三位数加减两位数, 每次重开都换 */
+    private void newQuestion() {
+        switch (RANDOM.nextInt(3)) {
+            case 0:
+                qOp = 2;
+                qa = 11 + RANDOM.nextInt(89);       // 11..99
+                qb = 3 + RANDOM.nextInt(7);         // 3..9
+                break;
+            case 1:
+                qOp = 0;
+                qa = 120 + RANDOM.nextInt(760);     // 120..879
+                qb = 21 + RANDOM.nextInt(69);       // 21..89
+                break;
+            default:
+                qOp = 1;
+                qb = 21 + RANDOM.nextInt(69);
+                qa = qb + 40 + RANDOM.nextInt(700);
+                break;
+        }
+        qAnswer = qOp == 0 ? qa + qb : qOp == 1 ? qa - qb : qa * qb;
+    }
+
+    private String questionText() {
+        String op = qOp == 0 ? "+" : qOp == 1 ? "−" : "×";
+        return qa + " " + op + " " + qb + " = ?";
+    }
+
+    private void appendDigit(int digit) {
+        if (stage == 0 || input.length() >= 8) {
+            return;
+        }
+        input += digit;
+        renderPanel();
+    }
+
+    private void backspace() {
+        if (input.isEmpty()) {
+            return;
+        }
+        input = input.substring(0, input.length() - 1);
+        renderPanel();
+    }
+
+    /** 面板"确定": 数学题对 -> 进密码; 密码对 -> 解锁 */
+    private void submit() {
+        if (stage == 1) {
+            if (input.isEmpty()) {
+                messageView.setText("先填答案");
+                return;
+            }
+            if (Integer.parseInt(input) == qAnswer) {
+                Log.i(Config.TAG, "数学题答对: " + questionText() + " " + input);
+                stage = 2;
+                input = "";
+                messageView.setText("答对了, 再输家长密码");
+                renderPanel();
+            } else {
+                wrong("答案不对, 换一道再来");
+            }
+            return;
+        }
+        if (stage == 2) {
+            String password = Prefs.parentPassword(this);
+            if (!password.isEmpty() && input.equals(password)) {
+                doUnlock();
+            } else {
+                wrong("密码不对");
+            }
+        }
+    }
+
+    private void wrong(String message) {
+        strike++;
+        input = "";
+        Log.i(Config.TAG, "家长解锁失败(" + strike + "/" + MAX_STRIKES + "): " + message);
+        if (strike >= MAX_STRIKES) {
+            messageView.setText("试太多次了, 老老实实等关机吧");
+            handler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    closePanel();
+                }
+            }, 2000L);
+            return;
+        }
+        newQuestion();
+        stage = 1;
+        messageView.setText(message);
+        renderPanel();
+    }
+
+    private void doUnlock() {
+        Log.i(Config.TAG, "家长密码正确, 解锁放行");
+        messageView.setText("解锁成功");
+        unlockPanelOpen = false;
+        stage = 0;
+        GuardService.sendCommand(this, GuardService.EXTRA_PARENT_UNLOCK);
+    }
+
+    private void renderPanel() {
+        if (stage == 1) {
+            questionView.setText(questionText());
+            inputView.setText(input.isEmpty() ? "—" : input);
+            return;
+        }
+        questionView.setText("家长密码");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < input.length(); i++) {
+            sb.append('●');
+        }
+        inputView.setText(sb.length() == 0 ? "—" : sb.toString());
+    }
+
+    private static int digitOf(int keyCode) {
+        if (keyCode >= KeyEvent.KEYCODE_0 && keyCode <= KeyEvent.KEYCODE_9) {
+            return keyCode - KeyEvent.KEYCODE_0;
+        }
+        if (keyCode >= KeyEvent.KEYCODE_NUMPAD_0 && keyCode <= KeyEvent.KEYCODE_NUMPAD_9) {
+            return keyCode - KeyEvent.KEYCODE_NUMPAD_0;
+        }
+        return -1;
     }
 
     private static String extract(Intent intent, String key) {
@@ -124,10 +381,29 @@ public class NoticeActivity extends Activity {
         return text == null ? "" : text;
     }
 
+    // ---- 界面 ----
+
     private View buildContentView() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BACKGROUND_COLOR);
+        root.addView(buildBlockSection());
+        root.addView(buildUnlockSection());
+        return root;
+    }
+
+    private View buildBlockSection() {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(BACKGROUND_COLOR);
+        blockSection = scroll;
+        // 触屏设备(手机/平板)没有"确定"键: 点这一页任何位置都能进解锁面板
+        scroll.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openPanel();
+            }
+        });
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -163,6 +439,25 @@ public class NoticeActivity extends Activity {
         countdownView.setPadding(0, gap / 2, 0, gap);
         root.addView(countdownView);
 
+        Button unlock = new Button(this);
+        unlock.setText("家长解锁");
+        unlock.setAllCaps(false);
+        unlock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f);
+        unlock.setFocusable(true);
+        unlock.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openPanel();
+            }
+        });
+        LinearLayout.LayoutParams unlockParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        unlockParams.setMargins(0, 0, 0, gap / 2);
+        root.addView(unlock, unlockParams);
+        unlockButton = unlock;
+        unlockButton.setVisibility(View.GONE);
+
         TextView hint = new TextView(this);
         hint.setText(String.format(Locale.getDefault(), "%s 今天还可以看 %s",
                 Config.WATCHER_NAME,
@@ -173,5 +468,110 @@ public class NoticeActivity extends Activity {
         hint.setGravity(Gravity.CENTER);
         root.addView(hint);
         return scroll;
+    }
+
+    private View buildUnlockSection() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(BACKGROUND_COLOR);
+        unlockSection = scroll;
+        unlockSection.setVisibility(View.GONE);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER);
+        float density = getResources().getDisplayMetrics().density;
+        int pad = (int) (32 * density);
+        root.setPadding(pad, pad, pad, pad);
+        scroll.addView(root, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView title = new TextView(this);
+        title.setText("家长解锁");
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f);
+        title.setTextColor(DIM_COLOR);
+        title.setGravity(Gravity.CENTER);
+        root.addView(title);
+
+        questionView = new TextView(this);
+        questionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 48f);
+        questionView.setTextColor(TEXT_COLOR);
+        questionView.setGravity(Gravity.CENTER);
+        questionView.setTypeface(null, Typeface.BOLD);
+        questionView.setPadding(0, (int) (12 * density), 0, 0);
+        root.addView(questionView);
+
+        inputView = new TextView(this);
+        inputView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 40f);
+        inputView.setTextColor(TITLE_COLOR);
+        inputView.setGravity(Gravity.CENTER);
+        inputView.setPadding(0, (int) (8 * density), 0, (int) (8 * density));
+        root.addView(inputView);
+
+        messageView = new TextView(this);
+        messageView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
+        messageView.setTextColor(DIM_COLOR);
+        messageView.setGravity(Gravity.CENTER);
+        messageView.setPadding(0, 0, 0, (int) (10 * density));
+        root.addView(messageView);
+
+        GridLayout keys = new GridLayout(this);
+        keys.setColumnCount(3);
+        keys.setRowCount(4);
+        LinearLayout.LayoutParams keysParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        keysParams.gravity = Gravity.CENTER_HORIZONTAL;
+        root.addView(keys, keysParams);
+        for (int i = 1; i <= 9; i++) {
+            final int digit = i;
+            keys.addView(keyButton(String.valueOf(i), new Runnable() {
+                @Override
+                public void run() {
+                    appendDigit(digit);
+                }
+            }));
+        }
+        keys.addView(keyButton("退格", new Runnable() {
+            @Override
+            public void run() {
+                backspace();
+            }
+        }));
+        keys.addView(keyButton("0", new Runnable() {
+            @Override
+            public void run() {
+                appendDigit(0);
+            }
+        }));
+        keys.addView(keyButton("确定", new Runnable() {
+            @Override
+            public void run() {
+                submit();
+            }
+        }));
+        return scroll;
+    }
+
+    private Button keyButton(String label, final Runnable action) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f);
+        button.setFocusable(true);
+        float density = getResources().getDisplayMetrics().density;
+        GridLayout.LayoutParams params = new GridLayout.LayoutParams();
+        params.width = (int) (104 * density);
+        params.height = (int) (60 * density);
+        params.setMargins((int) (5 * density), (int) (5 * density),
+                (int) (5 * density), (int) (5 * density));
+        button.setLayoutParams(params);
+        button.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                action.run();
+            }
+        });
+        return button;
     }
 }
