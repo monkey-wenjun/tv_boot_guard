@@ -129,6 +129,8 @@ public class MainActivity extends Activity {
     private boolean gateIntroPending = false;
     private String gateIntroWord;
     private String gateIntroSentence;
+    /** 开机问答已经拉起来了(别重复拉: onCreate 和 onResume 都会走 handleStartFlow) */
+    private boolean habitQuizLaunched = false;
     private final Runnable waitTick = new Runnable() {
         @Override
         public void run() {
@@ -169,6 +171,22 @@ public class MainActivity extends Activity {
         super.onResume();
         handler.post(refresh);
         resumeWaitCountdown();
+    }
+
+    /**
+     * 拿到焦点时把压着的认字引导语补念掉。
+     *
+     * 开机流程里认字页是先建在后头的(前面压着开机问答), 那段引导语必须等这一页
+     * 真到前台再念 —— 否则声音会从答题页上冒出来(机主 2026-10-02 报的)。
+     */
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && gateIntroPending) {
+            gateIntroPending = false;
+            Log.i(Config.TAG, "看护页回到前台, 补念认字引导语: " + gateIntroWord);
+            playIntroNow(gateIntroWord, gateIntroSentence);
+        }
     }
 
     /**
@@ -359,6 +377,7 @@ public class MainActivity extends Activity {
             showHabitQuiz();
             return;
         }
+        habitQuizLaunched = false;      // 这一轮问答已经过了, 下次进入系统还要能重新拉
         // 每次进入都先看今天的字: 开机、待机唤醒、家长重新打开, 都是这一页
         if (StudyWords.gatePending(this)) {
             showGate();
@@ -511,11 +530,11 @@ public class MainActivity extends Activity {
         // 后面建好了, 声音会从答题页上冒出来(机主 2026-10-02: "我在第一页怎么认字
         // 的声音就出来了")。压着, 等 showGate() 真把认字页摆出来再补念。
         if (Prefs.habitPending(this) || gateSection == null
-                || gateSection.getVisibility() != View.VISIBLE) {
+                || gateSection.getVisibility() != View.VISIBLE || !hasWindowFocus()) {
             gateIntroPending = true;
             gateIntroWord = word;
             gateIntroSentence = sentence;
-            Log.i(Config.TAG, "认字页还没露出来(开机问答没答完), 先不念：" + word);
+            Log.i(Config.TAG, "认字页还没轮到/不在前台, 先不念：" + word);
             return;
         }
         playIntroNow(word, sentence);
@@ -720,9 +739,13 @@ public class MainActivity extends Activity {
      * 已经在答题(从别的入口又被拉起来)就不重复拉, 免得好不容易答到第二题被重置。
      */
     private void showHabitQuiz() {
-        if (HabitQuizActivity.isRunning()) {
+        // 两个都要判: isRunning 只覆盖"已经建起来"的情况, onCreate/onResume 连着走两次
+        // handleStartFlow 时第一个实例还没建好, 就会拉起第二个 —— 第二个盖在上面,
+        // 第一个答完主页面往下走(念认字引导语), 声音就从答题页上冒出来了。
+        if (habitQuizLaunched || HabitQuizActivity.isRunning()) {
             return;
         }
+        habitQuizLaunched = true;
         Log.i(Config.TAG, "开机先问三道题(早饭/刷牙/上学时间)");
         startActivityForResult(new Intent(this, HabitQuizActivity.class), REQUEST_HABIT);
     }
@@ -731,6 +754,7 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQUEST_HABIT) {
+            habitQuizLaunched = false;
             if (resultCode == RESULT_OK) {
                 Log.i(Config.TAG, "开机问答过了(" + Prefs.habitAnswers(this) + "), 接着认字");
                 handleStartFlow();
