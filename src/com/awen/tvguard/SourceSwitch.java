@@ -92,7 +92,11 @@ final class SourceSwitch {
             }
             JSONArray list = new JSONArray(raw);
             for (int i = 0; i < list.length(); i++) {
-                JSONObject item = list.optJSONObject(i);
+                // 注意：input_list 是「JSON 数组 + 元素又是一段转义过的 JSON 字符串」
+                // （实测长得像 ["{\"input_name\":\"HDMI 3\",...}"]），所以不能
+                // 直接 optJSONObject，要按字符串再 parse 一次。原来写成 optJSONObject
+                // 的后果是一条都读不出来、静默落到兜底值。
+                JSONObject item = toObject(list.opt(i));
                 if (item == null) {
                     continue;
                 }
@@ -112,6 +116,21 @@ final class SourceSwitch {
             if (cursor != null) {
                 cursor.close();
             }
+        }
+        return null;
+    }
+
+    /** 元素可能是 JSONObject（有的固件给的就是对象），也可能是转义过的字符串。 */
+    private static JSONObject toObject(Object element) {
+        try {
+            if (element instanceof JSONObject) {
+                return (JSONObject) element;
+            }
+            if (element instanceof String) {
+                return new JSONObject((String) element);
+            }
+        } catch (Exception e) {
+            Log.w(Config.TAG, "输入源条目解析失败: " + element, e);
         }
         return null;
     }

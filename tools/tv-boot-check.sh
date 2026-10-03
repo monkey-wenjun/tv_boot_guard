@@ -54,6 +54,9 @@ REPEAT_LOG_SECONDS="${TV_BOOT_CHECK_REPEAT_LOG:-300}"
 # 看护/哔哩哔哩的包名, 和 tv-auto-off.sh 用的是同一套
 GUARD_PKG="com.awen.tvguard"
 BILI_PKG="com.xiaodianshi.tv.yst"
+# 电视切到 HDMI/直播信号源时, 前台就是这个 LiveTvActivity（实测 2026-10-03）。
+# 认完字之后看护就是把电视切到电脑那个 HDMI 口, 所以这种状态不能再抢回看护页。
+LIVETV_PKG="com.jamdeo.tv.livetv"
 STARTUP_KEY="settings_startup_source_custom_pkg_key"
 
 mkdir -p "$STATE_DIR"
@@ -143,6 +146,12 @@ check_foreground() {
     case "$foreground" in
         *"$GUARD_PKG"*|*"$BILI_PKG"*)
             # 已经停在看护页或哔哩哔哩里, 不用动
+            return 0
+            ;;
+        *"$LIVETV_PKG"*)
+            # 电视在 HDMI/直播信号源上。2026-10-03 起这是**正常状态**：认完字之后
+            # 看护自己会把电视切到电脑那个 HDMI 口，这里再去抢看护页就等于把大人
+            # 刚切过去的画面顶掉（"切到别的信号源还被强制拉回"就是这么来的）。
             return 0
             ;;
         *)
