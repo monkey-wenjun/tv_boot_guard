@@ -57,7 +57,9 @@ status | grep -E '^(cooldown|cooldown_left_ms|status)='
 # 掐掉已经在跑的那次倒计时关机
 timeout 20 "$ADB" -s "$SERIAL" shell am force-stop "$PKG"
 sleep 1
-timeout 20 "$ADB" -s "$SERIAL" shell am start -n "$PKG/.MainActivity" >/dev/null
+# 带 boot_launch: force-stop 会把"解除停页"时正在跑的拉起流程一起杀掉, 界面会停在
+# 看护设置页不动; 这个入口会让看护等网络就绪后自己把哔哩哔哩拉回来。
+timeout 20 "$ADB" -s "$SERIAL" shell am start -n "$PKG/.MainActivity" --ez boot_launch true >/dev/null
 sleep 4
 log "清完后的状态:"
 status | grep -E '^(cooldown|cooldown_left_ms|gate_pending|status)='

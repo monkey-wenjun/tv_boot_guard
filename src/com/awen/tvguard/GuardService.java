@@ -647,7 +647,7 @@ public class GuardService extends Service {
             releaseHold("电视待机");
             return;
         }
-        if (PlayGate.blockReason(this) == null) {
+        if (canReleaseHold()) {
             releaseHold("额度/间隔已放开");
             // 和"从待机唤醒"同一条路: 等网络就绪再把哔哩哔哩拉起来
             BilibiliLauncher.launchDelayed(this);
@@ -661,6 +661,27 @@ public class GuardService extends Service {
             Log.i(Config.TAG, "提示页掉出前台(现在是 " + foreground + "), 顶回来");
             showHoldNotice(false);
         }
+    }
+
+    /**
+     * 挂住的提示页能不能解除。
+     *
+     * 禁看时段 / 当日用完这两种由 PlayGate 说了算; "这一轮看完了"要多看一眼 ——
+     * 休息间隔设成 0 分钟时 PlayGate 一直判"能看", 只看它的话提示页刚挂上就被放开,
+     * 变成每看完一轮闪一下又接着看(2026-10-04 发现)。所以:
+     *   · 设了休息间隔 -> 家长把这次休息清掉就算放行(手机清间隔/放开额度走这条);
+     *   · 没设休息间隔 -> 只有单次额度真的被放开(改额度会重新计时)才放行,
+     *     否则照常停页, 等家长解锁 / 待机 / 倒计时关机。
+     */
+    private boolean canReleaseHold() {
+        if (PlayGate.blockReason(this) != null) {
+            return false;
+        }
+        if (holdReason != BLOCK_SESSION || Prefs.cooldownMinutes(this) > 0) {
+            return true;
+        }
+        long limitMs = Prefs.limitMinutes(this) * 60_000L;
+        return countingSince == 0 || SystemClock.elapsedRealtime() - countingSince < limitMs;
     }
 
     /** 倒计时走完: 该关的还是要关(提示页上"正在关机…", 然后逐级尝试)。 */
