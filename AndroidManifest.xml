@@ -20,6 +20,8 @@
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <!-- 判断哔哩哔哩是否已在前台; 安装后用 appops 授予 -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+    <!-- 读海信自己的输入源清单(哪个 HDMI 口接着东西); normal 级, 装上就有 -->
+    <uses-permission android:name="com.hisense.tv.aivirtualassistant.provider.ACCESS_DATA" />
 
     <!-- Android 11 的包可见性限制: 需要显式声明才能查到哔哩哔哩 -->
     <queries>

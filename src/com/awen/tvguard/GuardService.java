@@ -392,23 +392,10 @@ public class GuardService extends Service {
         // 只有真正进到哔哩哔哩里才计时: 看护自己的页面、VIDAA 桌面、设置界面都不算
         if (!ForegroundApp.isForeground(this, bilibiliPackage())) {
             bilibiliForegroundSince = 0L;
-            // 观看中按主页键之类跑掉了(应用拦不住系统级 HOME): 持续往回拉,
-            // 不能拉一次就放弃、任由孩子在桌面/设置里逛。会话时间照走——
-            // 逛的每一秒都计入本轮额度, 这是"按主页键没用"的代价。
-            if (watchingSession && !shuttingDown && now >= nextPullBackAtElapsed
-                    && !BilibiliLauncher.isRunning()) {
-                String foreground = ForegroundApp.currentPackage(this);
-                if (foreground != null && !Config.PACKAGE_NAME.equals(foreground)) {
-                    Log.i(Config.TAG, "观看中跑去看别的(" + foreground + "), 拉回哔哩哔哩");
-                    nextPullBackAtElapsed = now + PULL_BACK_COOLDOWN_MS;
-                    pullBackSoon(new Runnable() {
-                        @Override
-                        public void run() {
-                            BilibiliLauncher.relaunchForPullBack(GuardService.this);
-                        }
-                    });
-                }
-            } else if (!watchingSession && countingSince != 0) {
+            // 2026-10-03 起不再"拉回哔哩哔哩"了：认完字之后看护把电视切到电脑那个
+            // 信号源就收工，之后大人切到别的源（HDMI/直播）是正常操作，不能再去抢。
+            // 原来这里会在离开哔哩哔哩时反复 relaunchForPullBack，切个 HDMI 就被拽回来。
+            if (!watchingSession && countingSince != 0) {
                 resetTimer("离开哔哩哔哩, 暂停计时");
             }
             publishStatus("未在哔哩哔哩, 不计时");
