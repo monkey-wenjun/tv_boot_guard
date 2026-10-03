@@ -19,18 +19,6 @@ final class Config {
      */
     static final String BILIBILI_PHONE_PACKAGE = "tv.danmaku.bili";
 
-    /**
-     * 认完字之后要切过去的信号源（电视内部编号）。
-     *
-     * 2026-10-03 起看护不再拉哔哩哔哩，改成把电视切到"接着那台电脑"的 HDMI 口。
-     * 优先用 {@link SourceSwitch} 查到的"已连接的物理输入源"，查不到（权限被拒、
-     * 或者那台海信输入服务没起来）才回落到这个兜底值。
-     *
-     * 本机实测（海信 VIDAA，192.168.1.128）：HDMI 1/2/3 = 1281/1282/1283，
-     * AV = 1025，LiveTV = 2561；Ubuntu 那台接的是 HDMI 3。
-     */
-    static final int TV_INPUT_FALLBACK_SOURCE_ID = 1283;
-
     /** VIDAA 中间件关机广播, 宿主 TVServices 持有 android.permission.SHUTDOWN */
     static final String ACTION_VIDAA_SHUTDOWN = "com.jamdeo.intent.CAN_TV_API_SHUTDOWN";
     static final String VIDAA_MIDDLEWARE_PACKAGE = "com.jamdeo.tv.service";

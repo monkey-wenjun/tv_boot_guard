@@ -169,13 +169,66 @@ final class BilibiliLauncher {
             schedule(context, TICK_MS);
             return;
         }
-        // 认完字了：把电视切到"接着那台电脑"的信号源，收工。
-        //
-        // 切源不依赖网络，所以原来那套"等网络稳定 → 拉应用 → 没网就杀掉重启"
-        // 全都不需要了（2026-10-03 改）。下面这一步就是整个流程的终点。
-        Log.i(Config.TAG, "字认完了, 切到电脑那个信号源");
-        launchNow(context);
-        finish();
+        long now = SystemClock.elapsedRealtime();
+        if (DailyUsage.isExhausted(context)) {
+            Log.i(Config.TAG, "今日额度已用完, 不拉起哔哩哔哩");
+            finish();
+            return;
+        }
+        boolean online = NetStatus.isOnline(context);
+        if (online) {
+            if (onlineSinceElapsed == 0L) {
+                onlineSinceElapsed = now;
+            }
+        } else {
+            onlineSinceElapsed = 0L;
+        }
+        boolean networkStable = onlineSinceElapsed != 0L
+                && now - onlineSinceElapsed >= NETWORK_SETTLE_MS;
+        boolean networkReady = networkStable || now - startedAtElapsed >= NETWORK_WAIT_MS;
+        boolean foreground = ForegroundApp.isForeground(context, targetPackage(context));
+
+        if (!networkReady) {
+            Log.i(Config.TAG, "网络还没稳定就绪(" + NetStatus.describe(context) + "), 再等等");
+            schedule(context, TICK_MS);
+            return;
+        }
+
+        if (!launched) {
+            // 重启模式一律先回桌面再杀进程: killBackgroundProcesses 只杀得掉后台
+            // 进程, 而它可能正卡在最前面(那种情况靠 onNewIntent 是救不回来的)
+            if (restartMode) {
+                restartProcess(context);
+                schedule(context, AFTER_RESTART_SETTLE_MS);
+            } else {
+                launchNow(context);
+                schedule(context, TICK_MS);
+            }
+            launched = true;
+            launchedOnline = networkStable;
+            return;
+        }
+
+        // 当初是"没网启动"的兜底拉起, 现在网络来了, 换进程重来一次
+        if (!launchedOnline && networkStable) {
+            Log.i(Config.TAG, "网络已就绪, 重启之前无网启动的哔哩哔哩");
+            restartProcess(context);
+            launchedOnline = true;
+            schedule(context, AFTER_RESTART_SETTLE_MS);
+            return;
+        }
+
+        if (foreground && launchedOnline) {
+            Log.i(Config.TAG, "哔哩哔哩已在前台且网络就绪, 收工");
+            finish();
+            return;
+        }
+        if (now - startedAtElapsed >= OVERALL_LIMIT_MS) {
+            Log.w(Config.TAG, "拉起流程超时, 收工");
+            finish();
+            return;
+        }
+        schedule(context, TICK_MS);
     }
 
     private static void finish() {
@@ -238,16 +291,21 @@ final class BilibiliLauncher {
         }, HOME_SETTLE_MS + RELAUNCH_DELAY_MS);
     }
 
-    /**
-     * 流程终点：认完字之后要"把电视摆到哪"。
-     *
-     * 2026-10-03 改：不再拉哔哩哔哩，改成把电视切到"接着那台电脑"的信号源
-     * （见 {@link SourceSwitch}）。为什么要留着这个类名和方法名：开机、唤醒、
-     * 家长点按钮这些入口都调它，换实现比换调用点安全。原来那套"等网络就绪再
-     * 拉应用"的等待对切源没有意义，但也不伤人（最多晚一两秒切）。
-     */
     static void launchNow(Context context) {
-        SourceSwitch.toTargetSource(context);
+        Intent intent = buildLaunchIntent(context);
+        if (intent == null) {
+            String packageName = targetPackage(context);
+            Log.w(Config.TAG, "找不到哔哩哔哩(" + packageName + "), 跳过自启");
+            Prefs.setStatus(context, "没找到哔哩哔哩（" + packageName + " 没装）");
+            return;
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            context.startActivity(intent);
+            Log.i(Config.TAG, "已拉起哔哩哔哩");
+        } catch (Exception e) {
+            Log.e(Config.TAG, "拉起哔哩哔哩失败", e);
+        }
     }
 
     private static Intent buildLaunchIntent(Context context) {

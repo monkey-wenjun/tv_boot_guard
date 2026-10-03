@@ -55,7 +55,7 @@ REPEAT_LOG_SECONDS="${TV_BOOT_CHECK_REPEAT_LOG:-300}"
 GUARD_PKG="com.awen.tvguard"
 BILI_PKG="com.xiaodianshi.tv.yst"
 # 电视切到 HDMI/直播信号源时, 前台就是这个 LiveTvActivity（实测 2026-10-03）。
-# 认完字之后看护就是把电视切到电脑那个 HDMI 口, 所以这种状态不能再抢回看护页。
+# 大人自己切过去看电脑/直播是正常操作, 巡检不去抢（抢了就是"切过去又被拉回来"）。
 LIVETV_PKG="com.jamdeo.tv.livetv"
 STARTUP_KEY="settings_startup_source_custom_pkg_key"
 
@@ -149,9 +149,9 @@ check_foreground() {
             return 0
             ;;
         *"$LIVETV_PKG"*)
-            # 电视在 HDMI/直播信号源上。2026-10-03 起这是**正常状态**：认完字之后
-            # 看护自己会把电视切到电脑那个 HDMI 口，这里再去抢看护页就等于把大人
-            # 刚切过去的画面顶掉（"切到别的信号源还被强制拉回"就是这么来的）。
+            # 电视在 HDMI/直播信号源上：大人自己切过去的时候巡检别去抢看护页，
+            # 否则刚切过去的画面会被顶掉（"切到别的信号源还被强制拉回"就是这么来的）。
+            # 孩子在该看哔哩哔哩的时候乱跑，由看护自己的"拉回哔哩哔哩"兜着。
             return 0
             ;;
         *)
