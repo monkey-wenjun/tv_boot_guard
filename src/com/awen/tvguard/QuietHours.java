@@ -1,7 +1,10 @@
 package com.awen.tvguard;
 
 import android.content.Context;
+import android.util.Log;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.Calendar;
 
 /**
@@ -15,9 +18,15 @@ import java.util.Calendar;
  *   POST /config?token=...&school_start=8&school_end=16&school_weekdays=1&night_start=20&night_end=24
  * `start >= end` 表示把这条关掉; 小时取 0..24。
  *
+ * 上学那条还要看节假日表(assets/holidays.txt, 机主 2026-10-03): 法定节假日当天
+ * 不算上学日, 既不拦也不弹"该上学啦"; 调休补课的日子(表里 work)周末也算上学日。
+ *
  * 家长解锁(parent pass, 提示页答数学题+密码)在这两条之上: 家长自己要看不拦(见 PlayGate)。
  */
 final class QuietHours {
+    /** assets/holidays.txt 只读一次(读不到也只试一次, 退回按周几判断) */
+    private static volatile boolean holidaysLoaded;
+
     private QuietHours() {
     }
 
@@ -28,14 +37,18 @@ final class QuietHours {
         if (!valid(start, end)) {
             return false;
         }
-        Calendar now = Calendar.getInstance();
-        if (Prefs.schoolWeekdaysOnly(context)) {
-            int day = now.get(Calendar.DAY_OF_WEEK);
-            if (day == Calendar.SATURDAY || day == Calendar.SUNDAY) {
-                return false;
-            }
+        if (!isSchoolDay(context)) {
+            return false;
         }
-        return inWindow(now, start, end);
+        return inWindow(Calendar.getInstance(), start, end);
+    }
+
+    /** 今天要不要上学: 周末、法定节假日都不上; 调休补课的日子(哪怕周末)要上 */
+    static boolean isSchoolDay(Context context) {
+        ensureHolidays(context);
+        Calendar now = Calendar.getInstance();
+        return Holidays.isSchoolDay(Holidays.dateKey(now),
+                Prefs.schoolWeekdaysOnly(context), now.get(Calendar.DAY_OF_WEEK));
     }
 
     /** 现在是不是晚上该睡觉了 */
@@ -92,7 +105,39 @@ final class QuietHours {
 
     /** 状态上报用: "上学 08-16 工作日 / 睡觉 20-24" */
     static String describe(Context context) {
-        return "上学 " + schoolText(context) + " / 睡觉 " + nightText(context);
+        String school = schoolText(context);
+        if (valid(Prefs.schoolStartHour(context), Prefs.schoolEndHour(context))
+                && !isSchoolDay(context)) {
+            school += "(今天不上学)";
+        }
+        return "上学 " + school + " / 睡觉 " + nightText(context);
+    }
+
+    private static void ensureHolidays(Context context) {
+        if (holidaysLoaded) {
+            return;
+        }
+        synchronized (QuietHours.class) {
+            if (holidaysLoaded) {
+                return;
+            }
+            InputStream in = null;
+            try {
+                in = context.getAssets().open("holidays.txt");
+                Holidays.load(in);
+                Log.i(Config.TAG, "节假日表已加载: " + Holidays.size() + " 条");
+            } catch (Exception e) {
+                Log.w(Config.TAG, "节假日表读不到, 按普通周几判断", e);
+            } finally {
+                if (in != null) {
+                    try {
+                        in.close();
+                    } catch (IOException ignored) {
+                    }
+                }
+            }
+            holidaysLoaded = true;
+        }
     }
 
     private static boolean valid(int start, int end) {

@@ -93,9 +93,13 @@ public class HabitQuizActivity extends Activity {
         super.onCreate(savedInstanceState);
         running = true;
         int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
-        active = hour < Prefs.schoolEndHour(this) ? new int[]{0, 1, 2} : new int[]{0, 1};
-        Log.i(Config.TAG, "开机问答: 现在 " + hour + " 点, 问 "
-                + active.length + " 道题" + (active.length < 3 ? "(放学后不问上学时间)" : ""));
+        // 放假的日子(周末/法定节假日)不问"到上学时间了吗" —— 机主 2026-10-03
+        boolean schoolDay = QuietHours.isSchoolDay(this);
+        active = (hour < Prefs.schoolEndHour(this) && schoolDay)
+                ? new int[]{0, 1, 2} : new int[]{0, 1};
+        Log.i(Config.TAG, "开机问答: 现在 " + hour + " 点, "
+                + (schoolDay ? "" : "今天不上学, ")
+                + "问 " + active.length + " 道题" + (active.length < 3 ? "(不问上学时间)" : ""));
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF0D1117));
         setContentView(buildUi());
         startQuiz();
