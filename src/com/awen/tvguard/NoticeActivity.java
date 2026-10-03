@@ -68,6 +68,8 @@ public class NoticeActivity extends Activity {
     private TextView questionView;
     private TextView inputView;
     private TextView messageView;
+    /** 屏幕键盘: 焦点落在它上面时, 遥控器【确定】归按钮自己处理(见 dispatchKeyEvent) */
+    private GridLayout keypad;
 
     /** 这一页允不允许家长解锁(家长自己发起的关机不给解) */
     private boolean unlockOffered = false;
@@ -185,8 +187,13 @@ public class NoticeActivity extends Activity {
             }
             if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
                     || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
-                // 遥控器"确定" = 提交。不能放给面板上的按钮: 焦点正好停在某个数字上时,
-                // 按确定会变成又输一个数字(App 这边填答案用的是遥控器数字键)
+                // 这台遥控器没有数字键(实测只发方向/频道/星号), 家长只能走屏幕键盘,
+                // 所以【确定】必须先给焦点上的按钮: 焦点停在数字上就输入这个数字,
+                // 停在"确定"上才提交。以前一律当提交, 焦点压在数字上也输不进去,
+                // 面板就永远卡在"先填答案"(2026-10-04 机主反馈)。
+                if (keypadHasFocus()) {
+                    return super.dispatchKeyEvent(event);
+                }
                 if (event.getAction() == KeyEvent.ACTION_DOWN) {
                     submit();
                 }
@@ -239,6 +246,16 @@ public class NoticeActivity extends Activity {
         unlockPanelOpenedAt = SystemClock.elapsedRealtime();
         Log.i(Config.TAG, "打开家长解锁面板(" + questionText() + ")");
         renderPanel();
+        // 焦点放进屏幕键盘, 否则面板一开就按【确定】只会又弹一句"先填答案"
+        if (keypad != null && keypad.getChildCount() > 0) {
+            keypad.getChildAt(0).requestFocus();
+        }
+    }
+
+    /** 焦点是不是在屏幕键盘上: 在键盘上时【确定】放给按钮, 由按钮决定输入还是提交 */
+    private boolean keypadHasFocus() {
+        View focus = getCurrentFocus();
+        return focus != null && keypad != null && focus.getParent() == keypad;
     }
 
     private void closePanel() {
@@ -518,6 +535,7 @@ public class NoticeActivity extends Activity {
         GridLayout keys = new GridLayout(this);
         keys.setColumnCount(3);
         keys.setRowCount(4);
+        keypad = keys;
         LinearLayout.LayoutParams keysParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
