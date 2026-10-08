@@ -239,7 +239,7 @@ public class NoticeActivity extends Activity {
         newQuestion();
         stage = 1;
         input = "";
-        messageView.setText("答对这道题再输家长密码");
+        messageView.setText("答对这道题再输家长密码(输满自动确认)");
         blockSection.setVisibility(View.GONE);
         unlockSection.setVisibility(View.VISIBLE);
         unlockPanelOpen = true;
@@ -298,11 +298,30 @@ public class NoticeActivity extends Activity {
     }
 
     private void appendDigit(int digit) {
-        if (stage == 0 || input.length() >= 8) {
+        int limit = Math.max(8, expectedLength());
+        if (stage == 0 || input.length() >= limit) {
             return;
         }
         input += digit;
         renderPanel();
+        // 位数够了就自己提交, 家长不用再用方向键挪到「确定」(机主要求, 2026-10-08)
+        if (expectedLength() > 0 && input.length() >= expectedLength()) {
+            submit();
+        }
+    }
+
+    /**
+     * 这一阶段输满多少位该自动提交:
+     *   数学题 = 答案的位数(2~3 位), 密码 = 家长设的密码位数(默认 4 位)。
+     */
+    private int expectedLength() {
+        if (stage == 1) {
+            return String.valueOf(qAnswer).length();
+        }
+        if (stage == 2) {
+            return Prefs.parentPassword(this).length();
+        }
+        return 0;
     }
 
     private void backspace() {
@@ -324,7 +343,8 @@ public class NoticeActivity extends Activity {
                 Log.i(Config.TAG, "数学题答对: " + questionText() + " " + input);
                 stage = 2;
                 input = "";
-                messageView.setText("答对了, 再输家长密码");
+                messageView.setText("答对了, 再输家长密码("
+                        + expectedLength() + " 位, 输满自动确认)");
                 renderPanel();
             } else {
                 wrong("答案不对, 换一道再来");
