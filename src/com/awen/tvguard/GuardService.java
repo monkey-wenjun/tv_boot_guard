@@ -324,9 +324,14 @@ public class GuardService extends Service {
                 bootPageShown = true;
                 Log.i(Config.TAG, "哔哩哔哩已经起来了, 冷启动兜底结束");
             } else if (now < bootPageWatchUntil) {
-                Log.i(Config.TAG, "冷启动兜底: 把看护页面顶到前台(当前前台 "
-                        + bootForeground + ")");
-                MainActivity.bringUp(this);
+                if (parentPassActive()) {
+                    // 家长解锁放行期间不抢画面
+                    bootPageShown = true;
+                } else {
+                    Log.i(Config.TAG, "冷启动兜底: 把看护页面顶到前台(当前前台 "
+                            + bootForeground + ")");
+                    MainActivity.bringUp(this);
+                }
             } else {
                 bootPageShown = true;
                 Log.w(Config.TAG, "冷启动兜底超时: 看护页面始终没能到前台(前台 "
@@ -355,6 +360,12 @@ public class GuardService extends Service {
             // 认字页还没过的话, BilibiliLauncher 会先把今天的字摆到前面, 认完才拉。
             Log.i(Config.TAG, "电视从待机唤醒, 重新计时并准备拉起哔哩哔哩(今天要认的字: "
                     + StudyWords.today(this) + ")");
+            if (parentPassActive()) {
+                // 家长放行期间: 唤醒后停在原来的画面上(比如他切过去的信号源), 不抢
+                Log.i(Config.TAG, "家长放行中, 待机唤醒不抢画面");
+                publishStatus("家长放行中");
+                return;
+            }
             BilibiliLauncher.restartDelayed(this);
             return;
         }
@@ -366,6 +377,11 @@ public class GuardService extends Service {
                 resetTimer("在认字, 暂停计时");
             }
             publishStatus("正在认字: " + StudyWords.today(this));
+            if (parentPassActive()) {
+                // 家长解锁放行期间: 认字页不摆也不拉回(他可能自己切了信号源/别的应用)。
+                // 放行结束后 gatePending 仍是 true, 下一轮自然会把认字页摆回来。
+                return;
+            }
             // 认字页可能被主页键顶掉(应用拦不住系统级 HOME), 跑去看别的就拉回来
             String foreground = ForegroundApp.currentPackage(this);
             if (!Config.PACKAGE_NAME.equals(foreground)
@@ -395,7 +411,9 @@ public class GuardService extends Service {
             // 观看中按主页键之类跑掉了(应用拦不住系统级 HOME): 持续往回拉,
             // 不能拉一次就放弃、任由孩子在桌面/设置里逛。会话时间照走——
             // 逛的每一秒都计入本轮额度, 这是"按主页键没用"的代价。
-            if (watchingSession && !shuttingDown && now >= nextPullBackAtElapsed
+            // 例外: 家长解锁放行期间不拉回 —— 他切信号源/用别的应用是正常操作。
+            boolean parentPass = parentPassActive();
+            if (!parentPass && watchingSession && !shuttingDown && now >= nextPullBackAtElapsed
                     && !BilibiliLauncher.isRunning()) {
                 String foreground = ForegroundApp.currentPackage(this);
                 if (foreground != null && !Config.PACKAGE_NAME.equals(foreground)) {
@@ -408,7 +426,7 @@ public class GuardService extends Service {
                         }
                     });
                 }
-            } else if (!watchingSession && countingSince != 0) {
+            } else if ((!watchingSession || parentPass) && countingSince != 0) {
                 resetTimer("离开哔哩哔哩, 暂停计时");
             }
             publishStatus("未在哔哩哔哩, 不计时");
@@ -445,6 +463,17 @@ public class GuardService extends Service {
             Log.i(Config.TAG, "已开机 " + awakeMs / 60_000 + " 分钟, 达到阈值");
             beginHold(BLOCK_SESSION);
         }
+    }
+
+    /**
+     * 家长解锁放行(数学题 + 密码, 默认 30 分钟)期间: 看护不抢画面。
+     *
+     * 2026-10-10 机主反馈"切信号源切回去又给我拉回来了": 原来放行只让 {@link PlayGate}
+     * 放行(不弹提示页/不倒计时), 拉回逻辑(认字页那支 + 哔哩哔哩那支)和冷启动/唤醒
+     * 兜底都没看放行状态, 家长自己解锁后切到 HDMI/直播信号源照样被拽回来。
+     */
+    private boolean parentPassActive() {
+        return Prefs.parentPassLeftMs(this) > 0L;
     }
 
     /**

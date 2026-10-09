@@ -649,3 +649,36 @@ adb shell 'uiautomator dump /data/local/tmp/ui.xml && cat /data/local/tmp/ui.xml
 
 这台电视有两个网络身份: 有线 `90:3c:1d:29:c1:2c` 拿 192.168.1.162,
 Wi-Fi `bc:5c:17:06:55:5c` 拿 192.168.1.168, 连的时候注意是哪个。
+
+## 2026-10-10: 临时撤掉看护; 修「切信号源被拉回」
+
+机主要求（原话）: "电视的 adb 退出下程序 46 的自动关机也先去了"、
+"设置下切信号源不要在拉起来了"。当时电视停在信号源(HDMI,
+`com.jamdeo.tv.livetv/LiveTvActivity`)上, 一切过去就被看护页/认字页顶回来。
+
+### 撤掉了哪几只"手"（都能恢复）
+
+| 位置 | 现在 | 恢复 |
+|---|---|---|
+| 46 cron 保活 | `tv-boot-check.sh keepalive` 注释成 `# [PAUSED 20261010-064954 …]`; 备份 `46:~/crontab-backups/crontab.20261010-064954.bak` | 去掉 `# [PAUSED …]` 前缀, 或 `crontab ~/crontab-backups/crontab.20261010-064954.bak` |
+| 46 巡检守护 | `kill $(cat ~/tv-boot-check/state/pid)`（日志里是「巡检守护退出」） | 跑一次 `~/tv-boot-check/tv-boot-check.sh keepalive` |
+| 电视看护进程 | `am force-stop com.awen.tvguard` | `am start -n com.awen.tvguard/.MainActivity` |
+| 电视唤醒首屏 | `settings_startup_source_custom_pkg_key` = `com.jamdeo.tv.vod`（原来是 `com.awen.tvguard`） | 改回 `com.awen.tvguard` |
+
+没动的两只（本来就是关的）: 46 上 `tv-auto-off` 那条 cron 早就注释着（10-03 的
+crontab 备份里就是注释状态）; 本机 `hisense-tv-autopoweroff`（让人以为「电视自己会
+待机」的那只）自 2026-09-12 起就是 disabled。
+
+### 代码修复（已构建 `dist/tv_boot_guard_1.2.3.apk`，**还没装到电视**）
+
+`GuardService`: 家长解锁放行（数学题 + 密码，默认 30 分钟）期间不再抢画面 ——
+认字页那支拉回、哔哩哔哩那支拉回、冷启动兜底顶页面、待机唤醒拉哔哩哔哩, 四处都加了
+`parentPassActive()`。以前放行只让 `PlayGate` 放行(不弹提示页/不倒计时), 拉回逻辑没看
+放行状态 —— 家长自己解锁后切 HDMI 照样被拽回来, 就是这次投诉的根因。
+
+还没做、要机主定的两件:
+
+- 「切到物理信号源就永不拉回」这种一刀切豁免会让小孩按遥控器的信号源键绕开看护
+  （2026-10-03 做过一版, 一小时后正因为"孩子能跑掉"回滚了）, 所以这次只做"家长放行
+  期间不抢";
+- 放行期间「今日累计用完 / 禁看时段」那两道仍会弹提示页并倒计时关机, 要不要一并放行。
