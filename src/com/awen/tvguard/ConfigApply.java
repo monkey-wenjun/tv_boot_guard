@@ -139,7 +139,7 @@ final class ConfigApply {
         if (colon >= 0) {
             Integer hour = parseInt(text.substring(0, colon));
             Integer minute = parseInt(text.substring(colon + 1));
-            if (hour == null || minute == null) {
+            if (hour == null || minute == null || minute > 59) {
                 return null;
             }
             minutes = hour * 60 + minute;
