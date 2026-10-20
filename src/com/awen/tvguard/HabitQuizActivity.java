@@ -56,7 +56,9 @@ public class HabitQuizActivity extends Activity {
      * 这一轮实际要问哪几道(0=早饭 1=刷牙 2=上学时间)。
      *
      * 机主 2026-10-02: "下午 4 点以后不用问上学这道题了" —— 放学之后那题没意义,
-     * 就只问前两道。4 点这个界线跟着禁看时段的 school_end 走(默认 16 点)。
+     * 就只问前两道。上学之前同理不问: 禁看时段从 school_start 才开始, 8 点前答
+     * "还没到上学时间"是实话, 不该按"没把该做的事做了"罚一道锁(机主 2026-10-20
+     * 发现 7 点开机就被锁)。所以问不问看整个 school_start–school_end 窗口。
      */
     private int[] active = {0, 1, 2};
     /** 这一轮问的是第几道(值取自 active) */
@@ -92,14 +94,11 @@ public class HabitQuizActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         running = true;
-        int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
-        // 放假的日子(周末/法定节假日)不问"到上学时间了吗" —— 机主 2026-10-03
-        boolean schoolDay = QuietHours.isSchoolDay(this);
-        active = (hour < Prefs.schoolEndHour(this) && schoolDay)
-                ? new int[]{0, 1, 2} : new int[]{0, 1};
-        Log.i(Config.TAG, "开机问答: 现在 " + hour + " 点, "
-                + (schoolDay ? "" : "今天不上学, ")
-                + "问 " + active.length + " 道题" + (active.length < 3 ? "(不问上学时间)" : ""));
+        // 放假的日子(周末/法定节假日)、上学时段关着 → 都不问"到上学时间了吗" —— 机主 2026-10-03
+        boolean inSchoolWindow = QuietHours.inSchoolWindowNow(this);
+        active = inSchoolWindow ? new int[]{0, 1, 2} : new int[]{0, 1};
+        Log.i(Config.TAG, "开机问答: 上学时段[" + QuietHours.schoolText(this) + "], "
+                + "问 " + active.length + " 道题" + (inSchoolWindow ? "" : "(不问上学时间)"));
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF0D1117));
         setContentView(buildUi());
         startQuiz();

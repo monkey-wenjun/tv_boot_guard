@@ -183,23 +183,23 @@ final class Prefs {
         prefs(context).edit().putString(Config.KEY_HABIT_ANSWERS, answers).apply();
     }
 
-    /** 上学禁看时段: 起止小时(0..24), start >= end 表示关掉 */
-    static int schoolStartHour(Context context) {
-        return prefs(context).getInt(Config.KEY_SCHOOL_START_HOUR,
-                Config.DEFAULT_SCHOOL_START_HOUR);
+    /** 上学禁看时段: 起止时刻(一天里的分钟数 0..1440), start >= end 表示关掉 */
+    static int schoolStartMinutes(Context context) {
+        return prefs(context).getInt(Config.KEY_SCHOOL_START_MINUTES,
+                Config.DEFAULT_SCHOOL_START_MINUTES);
     }
 
-    static void setSchoolStartHour(Context context, int hour) {
-        prefs(context).edit().putInt(Config.KEY_SCHOOL_START_HOUR, hour).apply();
+    static void setSchoolStartMinutes(Context context, int minutes) {
+        prefs(context).edit().putInt(Config.KEY_SCHOOL_START_MINUTES, minutes).apply();
     }
 
-    static int schoolEndHour(Context context) {
-        return prefs(context).getInt(Config.KEY_SCHOOL_END_HOUR,
-                Config.DEFAULT_SCHOOL_END_HOUR);
+    static int schoolEndMinutes(Context context) {
+        return prefs(context).getInt(Config.KEY_SCHOOL_END_MINUTES,
+                Config.DEFAULT_SCHOOL_END_MINUTES);
     }
 
-    static void setSchoolEndHour(Context context, int hour) {
-        prefs(context).edit().putInt(Config.KEY_SCHOOL_END_HOUR, hour).apply();
+    static void setSchoolEndMinutes(Context context, int minutes) {
+        prefs(context).edit().putInt(Config.KEY_SCHOOL_END_MINUTES, minutes).apply();
     }
 
     /** 上学时段只在周一到周五生效 */
@@ -212,23 +212,23 @@ final class Prefs {
         prefs(context).edit().putBoolean(Config.KEY_SCHOOL_WEEKDAYS_ONLY, weekdaysOnly).apply();
     }
 
-    /** 睡觉禁看时段: 起止小时(0..24), start >= end 表示关掉 */
-    static int nightStartHour(Context context) {
-        return prefs(context).getInt(Config.KEY_NIGHT_START_HOUR,
-                Config.DEFAULT_NIGHT_START_HOUR);
+    /** 睡觉禁看时段: 起止时刻(一天里的分钟数 0..1440), start >= end 表示关掉 */
+    static int nightStartMinutes(Context context) {
+        return prefs(context).getInt(Config.KEY_NIGHT_START_MINUTES,
+                Config.DEFAULT_NIGHT_START_MINUTES);
     }
 
-    static void setNightStartHour(Context context, int hour) {
-        prefs(context).edit().putInt(Config.KEY_NIGHT_START_HOUR, hour).apply();
+    static void setNightStartMinutes(Context context, int minutes) {
+        prefs(context).edit().putInt(Config.KEY_NIGHT_START_MINUTES, minutes).apply();
     }
 
-    static int nightEndHour(Context context) {
-        return prefs(context).getInt(Config.KEY_NIGHT_END_HOUR,
-                Config.DEFAULT_NIGHT_END_HOUR);
+    static int nightEndMinutes(Context context) {
+        return prefs(context).getInt(Config.KEY_NIGHT_END_MINUTES,
+                Config.DEFAULT_NIGHT_END_MINUTES);
     }
 
-    static void setNightEndHour(Context context, int hour) {
-        prefs(context).edit().putInt(Config.KEY_NIGHT_END_HOUR, hour).apply();
+    static void setNightEndMinutes(Context context, int minutes) {
+        prefs(context).edit().putInt(Config.KEY_NIGHT_END_MINUTES, minutes).apply();
     }
 
     /** 家长在手机上指定的字 + 它属于哪一天(0/空 = 没指定, 用系统随机) */

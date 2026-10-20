@@ -53,26 +53,27 @@ final class ConfigApply {
         if (studyWait != null) {
             Prefs.setStudyWaitSeconds(context, clamp(studyWait, 0, 600));
         }
-        // 禁看时段: 上学(默认工作日 8-16) / 睡觉(默认每天 20-24)
-        Integer schoolStart = parseInt(params.get("school_start"));
+        // 禁看时段: 上学(默认工作日 08:30–16:00) / 睡觉(默认每天 20:00–24:00)
+        // 起止都能写整点("9")或带分钟("8:30"), 也能直接写分钟数("510")
+        Integer schoolStart = parseMinutes(params.get("school_start"));
         if (schoolStart != null) {
-            Prefs.setSchoolStartHour(context, clamp(schoolStart, 0, 24));
+            Prefs.setSchoolStartMinutes(context, schoolStart);
         }
-        Integer schoolEnd = parseInt(params.get("school_end"));
+        Integer schoolEnd = parseMinutes(params.get("school_end"));
         if (schoolEnd != null) {
-            Prefs.setSchoolEndHour(context, clamp(schoolEnd, 0, 24));
+            Prefs.setSchoolEndMinutes(context, schoolEnd);
         }
         Integer schoolWeekdays = parseInt(params.get("school_weekdays"));
         if (schoolWeekdays != null) {
             Prefs.setSchoolWeekdaysOnly(context, schoolWeekdays != 0);
         }
-        Integer nightStart = parseInt(params.get("night_start"));
+        Integer nightStart = parseMinutes(params.get("night_start"));
         if (nightStart != null) {
-            Prefs.setNightStartHour(context, clamp(nightStart, 0, 24));
+            Prefs.setNightStartMinutes(context, nightStart);
         }
-        Integer nightEnd = parseInt(params.get("night_end"));
+        Integer nightEnd = parseMinutes(params.get("night_end"));
         if (nightEnd != null) {
-            Prefs.setNightEndHour(context, clamp(nightEnd, 0, 24));
+            Prefs.setNightEndMinutes(context, nightEnd);
         }
         applyRotation(context, params);
         return sessionChanged;
@@ -120,5 +121,39 @@ final class ConfigApply {
 
     private static int clamp(int value, int low, int high) {
         return Math.max(low, Math.min(high, value));
+    }
+
+    /**
+     * 禁看时段的起止: 接受 "9"(整点)、"8:30"(时:分)、"510"(分钟数), 返回一天里的分钟数。
+     *
+     * 机主 2026-10-20 要把上学时段改成 8:30 —— 原来只能填整点小时, 半点没法表示。
+     * 旧的整点写法照旧可用(手机 App / 云端配置里存的还是 "8" 这种)。
+     */
+    private static Integer parseMinutes(String value) {
+        if (value == null || value.trim().isEmpty()) {
+            return null;
+        }
+        String text = value.trim();
+        int minutes;
+        int colon = text.indexOf(':');
+        if (colon >= 0) {
+            Integer hour = parseInt(text.substring(0, colon));
+            Integer minute = parseInt(text.substring(colon + 1));
+            if (hour == null || minute == null) {
+                return null;
+            }
+            minutes = hour * 60 + minute;
+        } else {
+            Integer parsed = parseInt(text);
+            if (parsed == null) {
+                return null;
+            }
+            // 0..24 当成整点小时(和旧接口一致), 再大就是直接的分钟数
+            minutes = parsed <= 24 ? parsed * 60 : parsed;
+        }
+        if (minutes < 0 || minutes > QuietHours.MINUTES_IN_DAY) {
+            return null;
+        }
+        return minutes;
     }
 }

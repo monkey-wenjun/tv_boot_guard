@@ -10,13 +10,13 @@ import java.util.Calendar;
 /**
  * 禁看时段（机主 2026-10-02 定的两条）:
  *
- *   · **上学**: 早上 8 点以后不许看, 要上学 —— 默认周一到周五 08:00–16:00
+ *   · **上学**: 上学以后不许看 —— 默认周一到周五 08:30–16:00
  *     （放学回家后再按额度看）;
  *   · **睡觉**: 晚上 20 点以后不许看 —— 默认每天 20:00–24:00。
  *
- * 时段都能从手机改:
- *   POST /config?token=...&school_start=8&school_end=16&school_weekdays=1&night_start=20&night_end=24
- * `start >= end` 表示把这条关掉; 小时取 0..24。
+ * 时段都能从手机改(起止支持 "16" 和 "16:30" 两种写法, 见 {@link ConfigApply#parseMinutes}):
+ *   POST /config?token=...&school_start=8:30&school_end=16&school_weekdays=1&night_start=20&night_end=24
+ * `start >= end` 表示把这条关掉; 时刻取 0..1440 分钟。
  *
  * 上学那条还要看节假日表(assets/holidays.txt, 机主 2026-10-03): 法定节假日当天
  * 不算上学日, 既不拦也不弹"该上学啦"; 调休补课的日子(表里 work)周末也算上学日。
@@ -24,6 +24,9 @@ import java.util.Calendar;
  * 家长解锁(parent pass, 提示页答数学题+密码)在这两条之上: 家长自己要看不拦(见 PlayGate)。
  */
 final class QuietHours {
+    /** 一天多少分钟, 也是时段的上界(24:00) */
+    static final int MINUTES_IN_DAY = 24 * 60;
+
     /** assets/holidays.txt 只读一次(读不到也只试一次, 退回按周几判断) */
     private static volatile boolean holidaysLoaded;
 
@@ -32,8 +35,8 @@ final class QuietHours {
 
     /** 现在是不是上学时段禁看 */
     static boolean blockedSchool(Context context) {
-        int start = Prefs.schoolStartHour(context);
-        int end = Prefs.schoolEndHour(context);
+        int start = Prefs.schoolStartMinutes(context);
+        int end = Prefs.schoolEndMinutes(context);
         if (!valid(start, end)) {
             return false;
         }
@@ -53,8 +56,8 @@ final class QuietHours {
 
     /** 现在是不是晚上该睡觉了 */
     static boolean blockedNight(Context context) {
-        int start = Prefs.nightStartHour(context);
-        int end = Prefs.nightEndHour(context);
+        int start = Prefs.nightStartMinutes(context);
+        int end = Prefs.nightEndMinutes(context);
         if (!valid(start, end)) {
             return false;
         }
@@ -63,6 +66,18 @@ final class QuietHours {
 
     static boolean blocked(Context context) {
         return blockedSchool(context) || blockedNight(context);
+    }
+
+    /** 上学时段到底有没有开(关掉时"该上学"那套判断都该当没有) */
+    static boolean schoolWindowOn(Context context) {
+        return valid(Prefs.schoolStartMinutes(context), Prefs.schoolEndMinutes(context));
+    }
+
+    /** 现在是不是落在上学时段里(时段关着就永远 false) */
+    static boolean inSchoolWindowNow(Context context) {
+        return schoolWindowOn(context)
+                && inWindow(Calendar.getInstance(), Prefs.schoolStartMinutes(context),
+                        Prefs.schoolEndMinutes(context));
     }
 
     /** 给提示页用的话; 都不在禁看时段返回 null */
@@ -85,29 +100,28 @@ final class QuietHours {
     }
 
     static String schoolText(Context context) {
-        int start = Prefs.schoolStartHour(context);
-        int end = Prefs.schoolEndHour(context);
+        int start = Prefs.schoolStartMinutes(context);
+        int end = Prefs.schoolEndMinutes(context);
         if (!valid(start, end)) {
             return "不限";
         }
         return (Prefs.schoolWeekdaysOnly(context) ? "周一到周五 " : "每天 ")
-                + two(start) + ":00–" + two(end) + ":00";
+                + clock(start) + "–" + clock(end);
     }
 
     static String nightText(Context context) {
-        int start = Prefs.nightStartHour(context);
-        int end = Prefs.nightEndHour(context);
+        int start = Prefs.nightStartMinutes(context);
+        int end = Prefs.nightEndMinutes(context);
         if (!valid(start, end)) {
             return "不限";
         }
-        return "每天 " + two(start) + ":00–" + two(end) + ":00";
+        return "每天 " + clock(start) + "–" + clock(end);
     }
 
-    /** 状态上报用: "上学 08-16 工作日 / 睡觉 20-24" */
+    /** 状态上报用: "上学 08:30-16:00 工作日 / 睡觉 20:00-24:00" */
     static String describe(Context context) {
         String school = schoolText(context);
-        if (valid(Prefs.schoolStartHour(context), Prefs.schoolEndHour(context))
-                && !isSchoolDay(context)) {
+        if (schoolWindowOn(context) && !isSchoolDay(context)) {
             school += "(今天不上学)";
         }
         return "上学 " + school + " / 睡觉 " + nightText(context);
@@ -141,15 +155,19 @@ final class QuietHours {
     }
 
     private static boolean valid(int start, int end) {
-        return start >= 0 && end <= 24 && start < end;
+        return start >= 0 && end <= MINUTES_IN_DAY && start < end;
     }
 
     private static boolean inWindow(Calendar now, int start, int end) {
-        int hour = now.get(Calendar.HOUR_OF_DAY);
-        return hour >= start && hour < end;
+        int minuteOfDay = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
+        return minuteOfDay >= start && minuteOfDay < end;
     }
 
-    private static String two(int hour) {
-        return hour < 10 ? "0" + hour : String.valueOf(hour);
+    /** "510" → "08:30", "1440" → "24:00" */
+    private static String clock(int minutes) {
+        int hour = minutes / 60;
+        int minute = minutes % 60;
+        return (hour < 10 ? "0" + hour : String.valueOf(hour))
+                + ":" + (minute < 10 ? "0" + minute : String.valueOf(minute));
     }
 }

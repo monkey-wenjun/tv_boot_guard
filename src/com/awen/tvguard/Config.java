@@ -64,12 +64,12 @@ final class Config {
     static final String KEY_HABIT_PENDING = "habit_pending";
     /** 这三题答了什么(给家长看, 也会带进状态上报) */
     static final String KEY_HABIT_ANSWERS = "habit_answers";
-    /** 禁看时段: 上学(默认工作日 8-16) / 睡觉(默认每天 20-24) */
-    static final String KEY_SCHOOL_START_HOUR = "school_start_hour";
-    static final String KEY_SCHOOL_END_HOUR = "school_end_hour";
+    /** 禁看时段: 上学(默认工作日 08:00–16:00) / 睡觉(默认每天 20:00–24:00), 存分钟 */
+    static final String KEY_SCHOOL_START_MINUTES = "school_start_minutes";
+    static final String KEY_SCHOOL_END_MINUTES = "school_end_minutes";
     static final String KEY_SCHOOL_WEEKDAYS_ONLY = "school_weekdays_only";
-    static final String KEY_NIGHT_START_HOUR = "night_start_hour";
-    static final String KEY_NIGHT_END_HOUR = "night_end_hour";
+    static final String KEY_NIGHT_START_MINUTES = "night_start_minutes";
+    static final String KEY_NIGHT_END_MINUTES = "night_end_minutes";
     /** 服务端告诉我们的"今天"(yyyy-MM-dd) 以及收到的墙钟时刻 */
     static final String KEY_STUDY_SERVER_DATE = "study_server_date";
     static final String KEY_STUDY_SERVER_DATE_AT = "study_server_date_at";
@@ -103,13 +103,13 @@ final class Config {
     static final String DEFAULT_PARENT_PASSWORD = "2468";
     /** 解锁后放行多久(分钟) */
     static final int DEFAULT_PARENT_PASS_MINUTES = 30;
-    /** 上学时段: 工作日 08:00–16:00 不许看(机主: 早上 8 点以后要上学) */
-    static final int DEFAULT_SCHOOL_START_HOUR = 8;
-    static final int DEFAULT_SCHOOL_END_HOUR = 16;
+    /** 上学时段: 工作日 08:30–16:00 不许看(机主 2026-10-20: 改成 8 点半) */
+    static final int DEFAULT_SCHOOL_START_MINUTES = 8 * 60 + 30;
+    static final int DEFAULT_SCHOOL_END_MINUTES = 16 * 60;
     static final boolean DEFAULT_SCHOOL_WEEKDAYS_ONLY = true;
     /** 睡觉时段: 每天 20:00–24:00 不许看(机主: 晚上 20 点以后不许看) */
-    static final int DEFAULT_NIGHT_START_HOUR = 20;
-    static final int DEFAULT_NIGHT_END_HOUR = 24;
+    static final int DEFAULT_NIGHT_START_MINUTES = 20 * 60;
+    static final int DEFAULT_NIGHT_END_MINUTES = 24 * 60;
 
     /** 屏幕提醒里显示的名字 */
     static final String WATCHER_NAME = "小宇";
