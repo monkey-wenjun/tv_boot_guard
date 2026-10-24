@@ -18,7 +18,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * 开机/唤醒的第一屏: 三道生活习惯题(机主 2026-10-02 定的)。
+ * 开机/唤醒的第一屏: 三道生活习惯题(机主 2026-10-02 定的), 按时间裁到 1~3 道,
+ * 见 {@link #active}。
  *
  *   ① 请问你今天吃完早饭了吗？
  *   ② 请问你刷牙了吗？
@@ -60,6 +61,9 @@ public class HabitQuizActivity extends Activity {
      * "还没到上学时间"是实话, 不该按"没把该做的事做了"罚一道锁(机主 2026-10-20
      * 发现 7 点开机就被锁)。所以只有正落在上学时段里才问第③题, 时段关掉
      * (start >= end)时整天都不问 —— 那时"上不上学"这条规则本来就没生效。
+     *
+     * 机主 2026-10-24: 过了上学时间(默认 08:30)也别再问第①题 —— 那时"今天吃完
+     * 早饭了吗"已经不是孩子能补做的事, 答"没有"只会白锁 60 秒。刷牙始终问。
      */
     private int[] active = {0, 1, 2};
     /** 这一轮问的是第几道(值取自 active) */
@@ -97,12 +101,23 @@ public class HabitQuizActivity extends Activity {
         running = true;
         // 放假的日子(周末/法定节假日)、上学时段关着 → 都不问"到上学时间了吗" —— 机主 2026-10-03
         boolean inSchoolWindow = QuietHours.inSchoolWindowNow(this);
-        active = inSchoolWindow ? new int[]{0, 1, 2} : new int[]{0, 1};
+        boolean askBreakfast = !QuietHours.breakfastTimePassed(this);
+        active = questionsFor(askBreakfast, inSchoolWindow);
         Log.i(Config.TAG, "开机问答: 上学时段[" + QuietHours.schoolText(this) + "], "
-                + "问 " + active.length + " 道题" + (inSchoolWindow ? "" : "(不问上学时间)"));
+                + "问 " + active.length + " 道题"
+                + (inSchoolWindow ? "" : "(不问上学时间)")
+                + (askBreakfast ? "" : "(已过早饭时间, 不问早饭)"));
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF0D1117));
         setContentView(buildUi());
         startQuiz();
+    }
+
+    /** 按时间裁出问题清单(刷牙始终问) */
+    private static int[] questionsFor(boolean askBreakfast, boolean askSchool) {
+        if (askBreakfast) {
+            return askSchool ? new int[]{0, 1, 2} : new int[]{0, 1};
+        }
+        return askSchool ? new int[]{1, 2} : new int[]{1};
     }
 
     @Override
