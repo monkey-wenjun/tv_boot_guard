@@ -1009,6 +1009,12 @@ public class GuardService extends Service {
 
     /** 还能看多久(毫秒): 单次和今日取先到的; 两边都不限量时返回 -1 */
     private long remainingWatchMs() {
+        // 放行期间今日额度早算成 0, 角标会写成"还能看 0:00" —— 看着像坏了, 其实在放行。
+        // 放行期间上面两处 beginHold 都跳过, 唯一到点的是放行时间本身
+        long pass = Prefs.parentPassLeftMs(this);
+        if (pass > 0L) {
+            return pass;
+        }
         long session = -1L;
         if (countingSince != 0) {
             session = Prefs.limitMinutes(this) * 60_000L
