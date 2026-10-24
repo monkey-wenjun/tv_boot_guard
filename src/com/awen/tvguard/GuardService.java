@@ -435,7 +435,11 @@ public class GuardService extends Service {
 
         // 每日累计: 只算真正亮屏的时间。单次 tick 超过阈值说明进程被挂起过, 按上限截断
         DailyUsage.addMs(this, Math.min(delta, MAX_TICK_GAP_MS));
-        if (DailyUsage.isExhausted(this) || QuietHours.blocked(this)) {
+        // 家长解锁放行期间 PlayGate 判"不拦"(见 PlayGate.blockReason 的第一条), 这里必须
+        // 跟着放开: 否则 checkHold 因 PlayGate 解除挂起、这一拍又 beginHold, 提示页每 5 秒
+        // 重建一次, 按键全落在正在被拆掉的窗口上(2026-10-24 遥控失灵就是这么来的)。
+        if (!parentPassActive()
+                && (DailyUsage.isExhausted(this) || QuietHours.blocked(this))) {
             Log.i(Config.TAG, "现在不能看了(今日累计 "
                     + Formats.duration(DailyUsage.usedMs(this)) + " / 禁看时段: "
                     + QuietHours.describe(this) + ")");
@@ -459,7 +463,8 @@ public class GuardService extends Service {
         publishStatus(awakeMs, limitMs);
 
         // 到点就停在这一页, 不管这一集播没播完(不再关机)
-        if (awakeMs >= limitMs) {
+        // 放行期间家长要的就是"继续看", 这一支也别把提示页摆上去(同上面额度那支的理由)
+        if (awakeMs >= limitMs && !parentPassActive()) {
             Log.i(Config.TAG, "已开机 " + awakeMs / 60_000 + " 分钟, 达到阈值");
             beginHold(BLOCK_SESSION);
         }

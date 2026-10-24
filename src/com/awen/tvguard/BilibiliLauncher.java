@@ -170,7 +170,8 @@ final class BilibiliLauncher {
             return;
         }
         long now = SystemClock.elapsedRealtime();
-        if (DailyUsage.isExhausted(context)) {
+        // 放行期间家长就是要看, 额度由 PlayGate 统一判(它第一条就认放行), 这里别再拦
+        if (Prefs.parentPassLeftMs(context) <= 0L && DailyUsage.isExhausted(context)) {
             Log.i(Config.TAG, "今日额度已用完, 不拉起哔哩哔哩");
             finish();
             return;
