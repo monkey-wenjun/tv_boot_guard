@@ -16,10 +16,11 @@ import java.util.Set;
  *   下发, 见 {@link #serverRotationWord})算, 服务端没配才退回本机这张表;
  *   "今天"以服务端日期为准(电视关机一夜没同步时按两者里较晚的那天, 见
  *   {@link #todayKey}), 跨天自动换新字, 一轮走完之前不会重复;
- * - **每次进入系统都要先过认字页**(家长要的是"当天不管什么时候开机/唤醒, 第一屏
- *   都是今天的字"), 不是"当天认过一次就免了"。所以认字页有两层状态:
- *   {@link #learnedToday} 记"这个字今天认过没有", {@link #gatePending} 记"这一轮
- *   过没过" —— 每次进入都 arm 一次, 孩子按了按钮才 clear。
+ * - **当天认过一次就免**(机主 2026-10-24 改的, 原来是"每次进入系统都先过一遍认字页,
+ *   不管什么时候开机第一屏都是今天的字"): 认过之后再开机/唤醒不再重问同一个字, 直接
+ *   放行; 当天没认过时, 每次进入系统仍把认字页顶到第一屏。所以认字页有两层状态:
+ *   {@link #learnedToday} 记"这个字今天认过没有"(跨天失效), {@link #gatePending} 记
+ *   "这一轮过没过" —— 没认过才 arm, 孩子按了按钮才 clear。
  */
 final class StudyWords {
     /** 大班识字范围的常用字(重复的会在初始化时去掉) */
@@ -127,18 +128,23 @@ final class StudyWords {
     /**
      * 现在还要不要先过认字页。
      *
-     * 当天这个字还没认过 -> 一定要过; 认过之后, 只要这一轮又"进入"过系统
-     * (开机/唤醒/手动打开) 也要再过一遍, 孩子按了按钮才放行。
+     * 当天这个字还没认过 -> 一定要过; 认过之后这一整天都放行, 后面的开机/唤醒不再重问
+     * (机主 2026-10-24: "这个'家'字早上已经认过了", 原来每次进入都 re-arm, 早上认完
+     * 下午开机还问同一个字)。
      */
     static boolean gatePending(Context context) {
         return !learnedToday(context) || Prefs.studyGatePending(context);
     }
 
-    /** 重新武装认字页: 每次"进入系统"(冷启动、待机唤醒、手动打开看护)都调一次。 */
+    /**
+     * 重新武装认字页: 每次"进入系统"(冷启动、待机唤醒、手动打开看护)都调一次。
+     *
+     * 当天的字已经认过就把这一轮直接标成过了, 不再拦。
+     */
     static void armGate(Context context) {
-        Prefs.setStudyGatePending(context, true);
-        // 认字页前面还有三道开机问答(早饭/刷牙/上学时间), 一起重新武装:
-        // 每次进入系统都是"先答题 -> 再认字 -> 才放行"(见 HabitQuizActivity)
+        Prefs.setStudyGatePending(context, !learnedToday(context));
+        // 认字页前面还有开机问答(早饭/刷牙/上学时间), 一起重新武装: 没认过的日子仍是
+        // "先答题 -> 再认字 -> 才放行"(见 HabitQuizActivity, 按各自时间点裁题)
         Prefs.setHabitPending(context, true);
     }
 

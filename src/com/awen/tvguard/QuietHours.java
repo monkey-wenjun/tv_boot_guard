@@ -80,19 +80,6 @@ final class QuietHours {
                         Prefs.schoolEndMinutes(context));
     }
 
-    /**
-     * 早饭这点是不是已经过了。截止时刻跟着上学开始时间走(默认 08:30),
-     * 上学时段被关掉(start 超出 0..1440)时退回默认值, 免得把"问早饭"一起关掉。
-     */
-    static boolean breakfastTimePassed(Context context) {
-        int cutoff = Prefs.schoolStartMinutes(context);
-        if (cutoff <= 0 || cutoff >= MINUTES_IN_DAY) {
-            cutoff = Config.DEFAULT_SCHOOL_START_MINUTES;
-        }
-        Calendar now = Calendar.getInstance();
-        return now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE) >= cutoff;
-    }
-
     /** 给提示页用的话; 都不在禁看时段返回 null */
     static String blockReason(Context context) {
         if (blockedSchool(context)) {

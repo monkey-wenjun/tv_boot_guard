@@ -2,6 +2,7 @@ package com.awen.tvguard;
 
 import android.app.Activity;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -16,6 +17,8 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import java.util.Calendar;
 
 /**
  * 开机/唤醒的第一屏: 三道生活习惯题(机主 2026-10-02 定的), 按时间裁到 1~3 道,
@@ -45,6 +48,9 @@ public class HabitQuizActivity extends Activity {
             "先去准备上学，准备好了再按「是」",
     };
     private static final String[] SHORT = {"早饭", "刷牙", "上学时间"};
+    /** 机主 2026-10-24: 早饭、刷牙都是早上的事, 过了这点别再问(早上刷牙, 下午刷什么) */
+    private static final int MORNING_GATE_MINUTES = 8 * 60 + 30;
+
     /** 家长入口: 长按确定键这么久 -> 回 VIDAA 桌面 */
     private static final long PARENT_EXIT_HOLD_MS = 5000L;
 
@@ -62,8 +68,10 @@ public class HabitQuizActivity extends Activity {
      * 发现 7 点开机就被锁)。所以只有正落在上学时段里才问第③题, 时段关掉
      * (start >= end)时整天都不问 —— 那时"上不上学"这条规则本来就没生效。
      *
-     * 机主 2026-10-24: 过了上学时间(默认 08:30)也别再问第①题 —— 那时"今天吃完
-     * 早饭了吗"已经不是孩子能补做的事, 答"没有"只会白锁 60 秒。刷牙始终问。
+     * 机主 2026-10-24: 第①②题(早饭、刷牙)是早上的事, 过了 {@link #MORNING_GATE_MINUTES}
+     * 就别再问 —— 那时"吃完早饭了吗""刷牙了吗"已经不是孩子能补做的事, 答"没有"只会
+     * 白锁 60 秒。两道都过点、又不问上学时, 一道都不剩, 由 {@link MainActivity} 直接
+     * 跳过答题页放行去认字。
      */
     private int[] active = {0, 1, 2};
     /** 这一轮问的是第几道(值取自 active) */
@@ -100,24 +108,35 @@ public class HabitQuizActivity extends Activity {
         super.onCreate(savedInstanceState);
         running = true;
         // 放假的日子(周末/法定节假日)、上学时段关着 → 都不问"到上学时间了吗" —— 机主 2026-10-03
+        boolean morning = morningQuestionsNow();
         boolean inSchoolWindow = QuietHours.inSchoolWindowNow(this);
-        boolean askBreakfast = !QuietHours.breakfastTimePassed(this);
-        active = questionsFor(askBreakfast, inSchoolWindow);
+        active = questionsFor(morning, inSchoolWindow);
         Log.i(Config.TAG, "开机问答: 上学时段[" + QuietHours.schoolText(this) + "], "
                 + "问 " + active.length + " 道题"
-                + (inSchoolWindow ? "" : "(不问上学时间)")
-                + (askBreakfast ? "" : "(已过早饭时间, 不问早饭)"));
+                + (morning ? "" : "(早饭/刷牙已过点)")
+                + (inSchoolWindow ? "" : "(不问上学时间)"));
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF0D1117));
         setContentView(buildUi());
         startQuiz();
     }
 
-    /** 按时间裁出问题清单(刷牙始终问) */
-    private static int[] questionsFor(boolean askBreakfast, boolean askSchool) {
-        if (askBreakfast) {
-            return askSchool ? new int[]{0, 1, 2} : new int[]{0, 1};
+    /** 这一轮该问哪几道; 返回空数组表示没题可问, 调用方该跳过答题页 */
+    static int[] questionsFor(Context context) {
+        return questionsFor(morningQuestionsNow(), QuietHours.inSchoolWindowNow(context));
+    }
+
+    /** 早上那两道(早饭/刷牙)现在还在点上吗 */
+    private static boolean morningQuestionsNow() {
+        Calendar now = Calendar.getInstance();
+        return now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+                < MORNING_GATE_MINUTES;
+    }
+
+    private static int[] questionsFor(boolean morning, boolean inSchoolWindow) {
+        if (morning) {
+            return inSchoolWindow ? new int[]{0, 1, 2} : new int[]{0, 1};
         }
-        return askSchool ? new int[]{1, 2} : new int[]{1};
+        return inSchoolWindow ? new int[]{2} : new int[]{};
     }
 
     @Override

@@ -370,7 +370,7 @@ public class MainActivity extends Activity {
         if (!intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
             return;
         }
-        Log.i(Config.TAG, "从桌面打开看护: 重新过一遍认字页");
+        Log.i(Config.TAG, "从桌面打开看护: 重新武装开机问答和认字页");
         StudyWords.armGate(this);
     }
 
@@ -392,10 +392,16 @@ public class MainActivity extends Activity {
             GuardService.sendCommand(this, GuardService.EXTRA_HOLD_BLOCKED);
             return;
         }
-        // 机主定的顺序: 开机先问三道题, 答完(都答"是")再进认字页
+        // 机主定的顺序: 开机先问生活题, 答完(都答"是")再进认字页
         if (Prefs.habitPending(this)) {
-            showHabitQuiz();
-            return;
+            if (HabitQuizActivity.questionsFor(this).length == 0) {
+                // 三道按各自的时间点裁完一道不剩(下午开机就是这样), 别弹一张空题页拦人
+                Prefs.setHabitPending(this, false);
+                Log.i(Config.TAG, "开机问答: 现在没有该问的题, 直接进认字页");
+            } else {
+                showHabitQuiz();
+                return;
+            }
         }
         habitQuizLaunched = false;      // 这一轮问答已经过了, 下次进入系统还要能重新拉
         // 每次进入都先看今天的字: 开机、待机唤醒、家长重新打开, 都是这一页
@@ -845,7 +851,7 @@ public class MainActivity extends Activity {
             return;
         }
         habitQuizLaunched = true;
-        Log.i(Config.TAG, "开机先问三道题(早饭/刷牙/上学时间)");
+        Log.i(Config.TAG, "开机先问 " + HabitQuizActivity.questionsFor(this).length + " 道生活题");
         startActivityForResult(new Intent(this, HabitQuizActivity.class), REQUEST_HABIT);
     }
 
