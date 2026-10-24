@@ -125,12 +125,30 @@ public class MainActivity extends Activity {
     private boolean showingBlocked;
     /** "我学会啦"按钮还要等多少秒才能点 */
     private int waitRemaining = 0;
+    /**
+     * 认字页这段播报（引导语 → 例句 → 写三遍笔画 → 最后那句鼓励）还在念。
+     *
+     * 按钮只等秒数是不够的：一句造句就能把播报拖到倒计时之后（机主 2026-10-24 报的
+     * "笔画还没念完按钮就能点了"）。所以念完才放, 念不完有 broadcastWatchdog 兜底。
+     */
+    private boolean broadcastPlaying;
+    /** onPause 把播报收掉了：回到这一页要重新念一遍, 别留下半拉字 + 没人管的按钮 */
+    private boolean broadcastAborted;
+    /** 播报兜底时限里给音频留的余量：四段语音 + 下载/取造句的超时, 远够用 */
+    private static final long BROADCAST_AUDIO_SLACK_MS = 120_000L;
     /** 认字页还没露出来时被压下来的那段引导语(等页面真显示再念) */
     private boolean gateIntroPending = false;
     private String gateIntroWord;
     private String gateIntroSentence;
     /** 开机问答已经拉起来了(别重复拉: onCreate 和 onResume 都会走 handleStartFlow) */
     private boolean habitQuizLaunched = false;
+    private final Runnable broadcastWatchdog = new Runnable() {
+        @Override
+        public void run() {
+            Log.w(Config.TAG, "没等到播报的结束回调, 到点放行按钮");
+            finishBroadcast();
+        }
+    };
     private final Runnable waitTick = new Runnable() {
         @Override
         public void run() {
@@ -171,6 +189,7 @@ public class MainActivity extends Activity {
         super.onResume();
         handler.post(refresh);
         resumeWaitCountdown();
+        resumeBroadcast();
     }
 
     /**
@@ -301,6 +320,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         handler.removeCallbacks(refresh);
         handler.removeCallbacks(waitTick);
+        abortBroadcast();
         super.onPause();
     }
 
@@ -439,6 +459,8 @@ public class MainActivity extends Activity {
      * 生僻字可能没有数据 —— 那就只显示大字，不显示笔顺, 不给小孩添乱。
      */
     private void showHanziData(String word) {
+        // 换字了: 上一个字的读音和动画先收掉, 否则两个字的声音会叠在一起
+        abortBroadcast();
         HanziData data = HanziData.load(this, word);
         gateStrokeView.setData(data);
         if (data == null || data.strokeCount() == 0) {
@@ -546,6 +568,7 @@ public class MainActivity extends Activity {
         // 例句前面加一句引子，合成成一段（缓存键就是这段文本）
         final String sentPrompt = spoken.isEmpty()
                 ? "" : "接下来跟我一起学用" + word + "造句子吧：" + spoken + "。";
+        startBroadcast();
         playSequence(new String[]{introPrompt, sentPrompt, strokeIntroPrompt}, 0,
                 new Runnable() {
                     @Override
@@ -553,9 +576,13 @@ public class MainActivity extends Activity {
                         runOnUiThread(new Runnable() {
                             @Override
                             public void run() {
-                                if (gateStrokeView != null) {
-                                    gateStrokeView.start();
+                                if (gateStrokeView == null || !gateStrokeView.hasStrokes()) {
+                                    // 没有笔顺数据的字（家长自己导入的生僻字）不会写、
+                                    // 也就永远不会报 onFinished，播报到此为止
+                                    finishBroadcast();
+                                    return;
                                 }
+                                gateStrokeView.start();
                             }
                         });
                     }
@@ -582,6 +609,10 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             @Override
             public void run() {
+                if (!broadcastPlaying) {
+                    // 起播前这一页已经被收掉了（ onPause 就在这一瞬）：别再放声音
+                    return;
+                }
                 HanziVoice.play(MainActivity.this, part, null, new Runnable() {
                     @Override
                     public void run() {
@@ -647,13 +678,7 @@ public class MainActivity extends Activity {
         if (word.isEmpty()) {
             return;
         }
-        String sentence = String.valueOf(gateSentenceView == null ? "" : gateSentenceView.getText());
-        if (!sentence.startsWith("例句")) {
-            sentence = "";
-        } else {
-            sentence = sentence.substring("例句　".length());
-        }
-        final String spoken = sentence;
+        final String spoken = currentSentence();
         // 按 🔊 就是"重来一遍"：字 → 例句 → 重新开始写
         Log.i(Config.TAG, "重读一遍: " + word + (spoken.isEmpty() ? "" : " / " + spoken));
         playIntro(word, spoken);
@@ -670,26 +695,98 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 开始一段播报: 先把按钮按住, 到 finishBroadcast() 才放 */
+    private void startBroadcast() {
+        handler.removeCallbacks(broadcastWatchdog);
+        broadcastAborted = false;
+        if (!broadcastPlaying) {
+            broadcastPlaying = true;
+            updateLearnedButton();
+        }
+        long budget = BROADCAST_AUDIO_SLACK_MS
+                + (gateStrokeView == null ? 0L : gateStrokeView.fullRunMs());
+        handler.postDelayed(broadcastWatchdog, budget);
+        Log.i(Config.TAG, "开始播报, 最迟 " + budget / 1000L + " 秒后放行按钮");
+    }
+
+    /** 播报念完了: 按钮交回倒计时管 */
+    private void finishBroadcast() {
+        handler.removeCallbacks(broadcastWatchdog);
+        if (!broadcastPlaying) {
+            return;
+        }
+        broadcastPlaying = false;
+        updateLearnedButton();
+    }
+
+    /**
+     * 把这一页的声音和笔顺动画一起收掉。
+     *
+     * 不收的话: 认字页被答题页盖住, "横、撇、竖"还在一笔一笔往下念（机主报的第二条）。
+     * 收掉时播报还没念完就记一笔, 回到这一页重新念 —— 否则动画停在半拉字上、
+     * 结束回调永远不来, 按钮就只能等兜底那条超时了。
+     */
+    private void abortBroadcast() {
+        handler.removeCallbacks(broadcastWatchdog);
+        boolean gateUp = gateSection != null && gateSection.getVisibility() == View.VISIBLE;
+        broadcastAborted = gateUp && broadcastPlaying;
+        broadcastPlaying = false;
+        if (gateStrokeView != null) {
+            gateStrokeView.stop();
+        }
+        HanziVoice.stopFor(this);
+        updateLearnedButton();
+    }
+
+    /** 被收掉的播报, 回到认字页重新念一遍（见 abortBroadcast） */
+    private void resumeBroadcast() {
+        if (!broadcastAborted) {
+            return;
+        }
+        broadcastAborted = false;
+        if (gateIntroPending || showingBlocked || gateSection == null
+                || gateSection.getVisibility() != View.VISIBLE || gateWordView == null) {
+            return;
+        }
+        String word = String.valueOf(gateWordView.getText());
+        if (word.isEmpty()) {
+            return;
+        }
+        Log.i(Config.TAG, "回到认字页, 重念一遍: " + word);
+        playIntro(word, currentSentence());
+    }
+
+    /** 界面上那条例句（没有就空串） */
+    private String currentSentence() {
+        if (gateSentenceView == null) {
+            return "";
+        }
+        String sentence = String.valueOf(gateSentenceView.getText());
+        return sentence.startsWith("例句") ? sentence.substring("例句：".length()) : "";
+    }
+
     private void updateLearnedButton() {
         if (learnedButton == null) {
             return;
         }
-        if (waitRemaining > 0) {
-        learnedButton.setEnabled(false);
-        learnedButton.setFocusable(false);
-        learnedButton.setText("我学会啦（还要等 " + waitRemaining + " 秒）");
-        // 等待中: 灰色渐变 + 亮灰字(以前是灰字蓝底, 看不清)
-        learnedButton.setBackground(gradient(0xFF2B3038, 0xFF454C56));
-        learnedButton.setTextColor(0xFFE6EDF3);
-        learnedButton.setTypeface(null, Typeface.NORMAL);
+        if (waitRemaining > 0 || broadcastPlaying) {
+            learnedButton.setEnabled(false);
+            learnedButton.setFocusable(false);
+            learnedButton.setText(waitRemaining > 0
+                    ? "我学会啦（还要等 " + waitRemaining + " 秒）"
+                    : "我学会啦（等笔画念完）");
+            // 等待中: 灰色渐变 + 亮灰字(以前是灰字蓝底, 看不清)
+            learnedButton.setBackground(gradient(0xFF2B3038, 0xFF454C56));
+            learnedButton.setTextColor(0xFFE6EDF3);
+            learnedButton.setTypeface(null, Typeface.NORMAL);
         } else {
             learnedButton.setEnabled(true);
             learnedButton.setFocusable(true);
             learnedButton.setText("我学会啦，去闯关");
-        // 可以点了: 绿色渐变 + 白字
-        learnedButton.setBackground(gradient(0xFF1F883D, 0xFF3FD06A));
-        learnedButton.setTextColor(0xFFFFFFFF);
-        learnedButton.setTypeface(null, Typeface.BOLD);
+            // 可以点了: 绿色渐变 + 白字
+            learnedButton.setBackground(gradient(0xFF1F883D, 0xFF3FD06A));
+            learnedButton.setTextColor(0xFFFFFFFF);
+            learnedButton.setTypeface(null, Typeface.BOLD);
             learnedButton.requestFocus();
         }
     }
@@ -715,6 +812,7 @@ public class MainActivity extends Activity {
         gateSection.setVisibility(View.VISIBLE);
         statusSection.setVisibility(View.GONE);
         showingBlocked = true;
+        abortBroadcast();     // 提示页上不许还念着上一个字
     }
 
     private void hideGate() {
@@ -725,6 +823,7 @@ public class MainActivity extends Activity {
         gateSection.setVisibility(View.GONE);
         statusSection.setVisibility(View.VISIBLE);
         showingBlocked = false;
+        abortBroadcast();     // 这一页不在了, 它的声音也别留在状态页上
     }
 
     /** 孩子点了"我学会啦": 记下来, 然后才去开哔哩哔哩 */
@@ -889,8 +988,14 @@ public class MainActivity extends Activity {
 
             @Override
             public void onFinished() {
-                // 三遍写完了才念最后那句（"你认识这个字了吗…解锁今天的电视额度哦"）
-                playSequence(new String[]{encourage()}, 0, null);
+                // 三遍写完了才念最后那句（"你认识这个字了吗…解锁今天的电视额度哦"）；
+                // 那句念完（或根本没配音）才算播报结束, 按钮才交给倒计时
+                playSequence(new String[]{encourage()}, 0, new Runnable() {
+                    @Override
+                    public void run() {
+                        finishBroadcast();
+                    }
+                });
             }
         });
         row.addView(gateStrokeView);

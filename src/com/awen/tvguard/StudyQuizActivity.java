@@ -76,6 +76,12 @@ public class StudyQuizActivity extends Activity {
         startRound();
     }
 
+    @Override
+    protected void onDestroy() {
+        HanziVoice.stopFor(this);   // 只收自己起的声音（同 HabitQuizActivity）
+        super.onDestroy();
+    }
+
     private View buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);

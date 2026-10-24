@@ -109,7 +109,7 @@ public class HabitQuizActivity extends Activity {
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         running = false;
-        HanziVoice.stop();     // 这一页的声音跟页面一起收
+        HanziVoice.stopFor(this);   // 只收自己起的声音（下一页可能已经接班了）
         super.onDestroy();
     }
 

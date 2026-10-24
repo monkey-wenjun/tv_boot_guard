@@ -27,6 +27,20 @@ final class HanziVoice {
     private static MediaPlayer player;
     /** intro（字 + 例句）正在播：这期间不许笔名来抢播放器 */
     private static volatile boolean introPlaying;
+    /**
+     * 每次 {@link #stop()} 递增。
+     *
+     * 下载要几秒（超时 8 秒），这几秒里页面可能已经收掉了；回来后发现编号变了就不再起播,
+     * 否则上一段没念完的声音会盖到下一个页面上（认字页 → 答题页就是这么串音的）。
+     */
+    private static volatile long generation;
+    /**
+     * 当前这段声音是哪个页面起的。
+     *
+     * 播放器是全应用共用的静态 MediaPlayer，而切页顺序是"下一页 onResume → 上一页 onDestroy"，
+     * 上一页要是无条件 stop() 就会把下一页刚起播的语音掐死，所以只许页面收自己的声音。
+     */
+    private static volatile Context owner;
 
     static boolean introPlaying() {
         return introPlaying;
@@ -83,6 +97,8 @@ final class HanziVoice {
         if (onDone != null) {
             introPlaying = true;
         }
+        final long gen = generation;
+        owner = context;
         File wordFile = download(context, "w", word);
         if (wordFile == null) {
             introPlaying = false;
@@ -93,6 +109,13 @@ final class HanziVoice {
         }
         File sentenceFile = sentence == null || sentence.isEmpty()
                 ? null : download(context, "text", sentence);
+        if (gen != generation) {
+            // 下载这几秒里页面把声音收掉了：这一段就别起播了（也不回调，链条到此为止）
+            Log.i(Config.TAG, "读音已被收掉，放弃播放: " + word);
+            introPlaying = false;
+            return false;
+        }
+        owner = context;
         Log.i(Config.TAG, "读音文件: 字 " + wordFile.length() + "B"
                 + (sentenceFile == null ? "，句子没下到" : "，句 " + sentenceFile.length() + "B"));
         final Runnable done = new Runnable() {
@@ -109,6 +132,21 @@ final class HanziVoice {
     }
 
     static void stop() {
+        releasePlayer();
+        // 播报被收掉了就得把"还在念"抹掉：留着它，后面的笔名会一直不敢出声
+        introPlaying = false;
+        owner = null;
+    }
+
+    /** 页面收场时用：只收自己起的声音，别把已经接班的下一页一起掐了 */
+    static void stopFor(Context page) {
+        if (owner == page) {
+            stop();
+        }
+    }
+
+    private static void releasePlayer() {
+        generation++;
         if (player != null) {
             try {
                 player.stop();
@@ -172,7 +210,7 @@ final class HanziVoice {
     }
 
     private static void playFiles(File first, final File second, final Runnable onDone) {
-        stop();
+        releasePlayer();
         try {
             player = new MediaPlayer();
             player.setDataSource(first.getAbsolutePath());

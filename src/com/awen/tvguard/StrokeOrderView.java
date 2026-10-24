@@ -119,6 +119,27 @@ public class StrokeOrderView extends View {
         invalidate();
     }
 
+    /** 收住动画：页面不在前台时不许还在后台一笔一笔念笔名 */
+    void stop() {
+        ticking = false;
+        removeCallbacks(tick);
+        invalidate();
+    }
+
+    /** 有没有笔顺数据：没有的话永远不会回调 onFinished，认字页得自己收尾 */
+    boolean hasStrokes() {
+        return strokeCount > 0;
+    }
+
+    /** 把 MAX_ROUNDS 遍写完总共要多久（认字页拿它算"播报最迟什么时候念完"） */
+    long fullRunMs() {
+        if (strokeCount == 0) {
+            return 0L;
+        }
+        return START_MS + MAX_ROUNDS * strokeCount * (STROKE_MS + GAP_MS)
+                + (MAX_ROUNDS - 1L) * LOOP_MS;
+    }
+
     void setListener(Listener listener) {
         this.listener = listener;
     }
