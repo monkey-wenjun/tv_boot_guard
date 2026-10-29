@@ -4,7 +4,7 @@ import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
@@ -41,34 +41,15 @@ public class MainActivity extends Activity {
      * uiautomator 之类的工具会拿不到 idle 状态。
      */
     private static final long REFRESH_INTERVAL_MS = 3000L;
-    /** 深色底: 电视默认主题的背景是浅色的, 白字放上去直接看不见 */
-    private static final int BACKGROUND_COLOR = 0xFF0D1117;
-    private static final int CARD_COLOR = 0xFF161B22;
-    private static final int TITLE_COLOR = 0xFF58A6FF;
-    private static final int MAIN_COLOR = 0xFFFFFFFF;
-    private static final int PARAM_COLOR = 0xFFC9D1D9;
-    private static final int DIM_COLOR = 0xFF8B949E;
-    private static final int BUTTON_COLOR = 0xFF58A6FF;
     /** 剩余时间不多了就变黄、用完变红 */
-    private static final int PLENTY_COLOR = 0xFF3FB950;
-    private static final int RUNNING_OUT_COLOR = 0xFFD29922;
-    private static final int EXHAUSTED_COLOR = 0xFFF85149;
     private static final long RUNNING_OUT_MS = 5 * 60_000L;
     /** 家长入口: 在认字页按住确定键这么久, 放行去 VIDAA 桌面 */
     private static final long PARENT_EXIT_HOLD_MS = 5000L;
-    /**
-     * 版面基准: 电视那块屏(1920x1080 @320dpi)短边是 540dp, 上面各档字号都是按它
-     * 定的。换到手机/平板上要按自己屏幕的短边等比缩放 —— 直接用 sp 的话, 手机上
-     * 190sp 的大字会顶掉小半个屏(实测), 而电视上那个字号是正好的。
-     */
-    private static final float LAYOUT_SHORT_SIDE_DP = 540f;
     /** 看护服务自己把认字页顶回来时带的标记: 这种 intent 不算"重新进入系统" */
     private static final String EXTRA_BRING_UP = "bring_up";
 
     /** 确定键按下的时刻, 0 = 没按着 */
     private long okDownAtElapsed = 0L;
-    /** 这屏幕上"电视字号"要乘的倍数(见 {@link #LAYOUT_SHORT_SIDE_DP}) */
-    private float uiScale = 1f;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refresh = new Runnable() {
@@ -169,9 +150,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        uiScale = computeUiScale();
         // 连窗口背景一起刷成深色, 免得启动瞬间闪白底
-        getWindow().setBackgroundDrawable(new ColorDrawable(BACKGROUND_COLOR));
+        getWindow().setBackgroundDrawable(new ColorDrawable(Theme.NIGHT));
         applyDebugLimitFromIntent();
         applyDebugCommands();
         armGateIfEntered();
@@ -439,7 +419,7 @@ public class MainActivity extends Activity {
         gateHintView.setVisibility(View.VISIBLE);
         gateWordView.setText(word);
         // 两个字的话字号小一点, 免得顶出屏幕
-        gateWordView.setTextSize(sp(word.length() > 1 ? 66f : 88f));
+        gateWordView.setTextSize(Theme.sp(this, word.length() > 1 ? 66f : 88f));
         if (!alreadyShowing) {
             showHanziData(word);
         }
@@ -537,7 +517,7 @@ public class MainActivity extends Activity {
                                 new android.text.SpannableString("例句：" + sentence);
                         int at = sentence.indexOf(word);
                         if (at >= 0) {
-                            spannable.setSpan(new android.text.style.ForegroundColorSpan(0xFFFF7B72),
+                            spannable.setSpan(new android.text.style.ForegroundColorSpan(Theme.CORAL),
                                     at + 3, at + 3 + word.length(),
                                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                         }
@@ -781,28 +761,25 @@ public class MainActivity extends Activity {
             learnedButton.setText(waitRemaining > 0
                     ? "我学会啦（还要等 " + waitRemaining + " 秒）"
                     : "我学会啦（等笔画念完）");
-            // 等待中: 灰色渐变 + 亮灰字(以前是灰字蓝底, 看不清)
-            learnedButton.setBackground(gradient(0xFF2B3038, 0xFF454C56));
-            learnedButton.setTextColor(0xFFE6EDF3);
+            // 等待中: 灰板 + 亮字(以前是灰字蓝底, 看不清)
+            learnedButton.setBackground(candyButton(Theme.CARD, Theme.CARD_EDGE, Theme.NIGHT));
+            learnedButton.setTextColor(Theme.TEXT);
             learnedButton.setTypeface(null, Typeface.NORMAL);
         } else {
             learnedButton.setEnabled(true);
             learnedButton.setFocusable(true);
             learnedButton.setText("我学会啦，去闯关");
-            // 可以点了: 绿色渐变 + 白字
-            learnedButton.setBackground(gradient(0xFF1F883D, 0xFF3FD06A));
-            learnedButton.setTextColor(0xFFFFFFFF);
+            // 可以点了: 绿色软糖(下沿露一条深色当厚度) + 白字
+            learnedButton.setBackground(candyButton(Theme.MINT_DEEP, Theme.MINT, Theme.CARD_EDGE));
+            learnedButton.setTextColor(Theme.TEXT);
             learnedButton.setTypeface(null, Typeface.BOLD);
             learnedButton.requestFocus();
         }
     }
 
-    /** 按钮渐变底色(左→右) */
-    private static GradientDrawable gradient(int fromColor, int toColor) {
-        GradientDrawable drawable = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT, new int[]{fromColor, toColor});
-        drawable.setCornerRadius(28f);
-        return drawable;
+    /** 软糖按钮底: 圆角和下沿厚度都跟着版面缩放, 不再写死 28f 像素 */
+    private Drawable candyButton(int fromColor, int toColor, int edgeColor) {
+        return Theme.candy(fromColor, toColor, edgeColor, Theme.px(this, 28), Theme.px(this, 6));
     }
 
     /** 今天额度用完 / 还在休息间隔里: 用同一个版面显示原因 */
@@ -813,7 +790,7 @@ public class MainActivity extends Activity {
         gateTitleView.setText("现在还不能看");
         gateHintView.setVisibility(View.GONE);
         learnedButton.setVisibility(View.GONE);
-        gateWordView.setTextSize(text.length() > 16 ? sp(44f) : sp(56f));
+        gateWordView.setTextSize(text.length() > 16 ? Theme.sp(this, 44f) : Theme.sp(this, 56f));
         gateWordView.setText(text);
         gateSection.setVisibility(View.VISIBLE);
         statusSection.setVisibility(View.GONE);
@@ -949,9 +926,9 @@ public class MainActivity extends Activity {
     private View buildContentView() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(Math.round(80 * uiScale), Math.round(48 * uiScale),
-                Math.round(80 * uiScale), Math.round(48 * uiScale));
-        root.setBackgroundColor(BACKGROUND_COLOR);
+        root.setPadding(Theme.px(this, 80), Theme.px(this, 48),
+                Theme.px(this, 80), Theme.px(this, 48));
+        root.setBackgroundColor(Theme.NIGHT);
 
         root.addView(buildGateSection());
         root.addView(buildStatusSection());
@@ -969,7 +946,7 @@ public class MainActivity extends Activity {
         gateSection.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        gateTitleView = buildText("今天要认的字", sp(26f), TITLE_COLOR, Gravity.CENTER);
+        gateTitleView = buildText("今天要认的字", Theme.sp(this, 26f), Theme.SKY, Gravity.CENTER);
         gateSection.addView(gateTitleView);
 
         // 一行: [笔顺动画] [大字 / 拼音 / 笔画名 / 听读音]
@@ -978,11 +955,11 @@ public class MainActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowParams.topMargin = Math.round(20 * uiScale);
+        rowParams.topMargin = Theme.px(this, 20);
         row.setLayoutParams(rowParams);
 
         gateStrokeView = new StrokeOrderView(this);
-        int panel = Math.round(170 * uiScale);
+        int panel = Theme.px(this, 170);
         gateStrokeView.setLayoutParams(new LinearLayout.LayoutParams(panel, panel));
         // 每开始写一笔就念一下笔名（横/撇/竖…）—— 音频走服务端 TTS，
         // 按"名字"缓存，二十来个笔名只合成一次，以后都是本地文件复用
@@ -1009,33 +986,33 @@ public class MainActivity extends Activity {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setGravity(Gravity.CENTER_HORIZONTAL);
-        column.setPadding(Math.round(40 * uiScale), 0, 0, 0);
+        column.setPadding(Theme.px(this, 40), 0, 0, 0);
         // 右列给固定宽度：父行是 WRAP_CONTENT，weight 在这种父容器里分不到宽度，
         // 结果拼音/笔画名被挤成两行；固定 640dp 才稳
         row.addView(column, new LinearLayout.LayoutParams(
-                Math.round(640 * uiScale), ViewGroup.LayoutParams.WRAP_CONTENT));
+                Theme.px(this, 640), ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        gateWordView = buildText("", sp(84f), MAIN_COLOR, Gravity.CENTER);
+        gateWordView = buildText("", Theme.sp(this, 84f), Theme.TEXT, Gravity.CENTER);
         // 让字按字体自然比例渲染：去掉额外行距、限定单行，别被布局压扁
         gateWordView.setIncludeFontPadding(false);
         gateWordView.setSingleLine(true);
         column.addView(gateWordView);
 
-        gatePinyinView = buildText("", sp(24f), TITLE_COLOR, Gravity.CENTER);
-        gatePinyinView.setPadding(0, Math.round(8 * uiScale), 0, Math.round(8 * uiScale));
+        gatePinyinView = buildText("", Theme.sp(this, 24f), Theme.SKY, Gravity.CENTER);
+        gatePinyinView.setPadding(0, Theme.px(this, 8), 0, Theme.px(this, 8));
         column.addView(gatePinyinView);
 
-        gateStrokeNamesView = buildText("", sp(18f), PARAM_COLOR, Gravity.CENTER);
+        gateStrokeNamesView = buildText("", Theme.sp(this, 18f), Theme.TEXT_SOFT, Gravity.CENTER);
         column.addView(gateStrokeNamesView);
 
-        gateSentenceView = buildText("", sp(22f), 0xFFFFD166, Gravity.CENTER);
-        gateSentenceView.setPadding(0, Math.round(10 * uiScale), 0, 0);
+        gateSentenceView = buildText("", Theme.sp(this, 22f), Theme.LEMON, Gravity.CENTER);
+        gateSentenceView.setPadding(0, Theme.px(this, 10), 0, 0);
 
         speakButton = new Button(this);
         speakButton.setText("🔊 听读音");
-        speakButton.setTextSize(sp(18f));
-        speakButton.setTextColor(0xFFE6EDF3);
-        speakButton.setBackground(gradient(0xFF2B3038, 0xFF454C56));
+        speakButton.setTextSize(Theme.sp(this, 18f));
+        speakButton.setTextColor(Theme.TEXT);
+        speakButton.setBackground(candyButton(Theme.CARD, Theme.CARD_EDGE, Theme.NIGHT));
         speakButton.setAllCaps(false);
         speakButton.setFocusable(true);
         speakButton.setEnabled(true);   // 读音走服务端，不依赖系统语音包
@@ -1047,29 +1024,38 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams speakParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        speakParams.topMargin = Math.round(8 * uiScale);
+        speakParams.topMargin = Theme.px(this, 8);
         speakButton.setLayoutParams(speakParams);
         column.addView(speakButton);
 
-        gateSection.addView(row);
+        // 笔顺 + 大字这块包进一块大圆角卡片, 底下垫 NIGHT 让卡片在深色页面上有厚度
+        LinearLayout gateCard = new LinearLayout(this);
+        gateCard.setOrientation(LinearLayout.VERTICAL);
+        gateCard.setGravity(Gravity.CENTER_HORIZONTAL);
+        gateCard.setBackground(Theme.card(Theme.CARD, Theme.NIGHT, Theme.CARD_EDGE,
+                Theme.px(this, 40), Theme.px(this, 2)));
+        gateCard.setPadding(Theme.px(this, 32), Theme.px(this, 24),
+                Theme.px(this, 32), Theme.px(this, 24));
+        gateCard.addView(row);
+        gateSection.addView(gateCard);
 
         // 例句单独占一整行（不塞在右边那一列里，否则长句子会被截断）
         gateSection.addView(gateSentenceView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        gateHintView = buildText("先认一认, 再写一写", sp(20f), PARAM_COLOR, Gravity.CENTER);
-        gateHintView.setPadding(0, Math.round(10 * uiScale), 0, 0);
+        gateHintView = buildText("先认一认, 再写一写", Theme.sp(this, 20f), Theme.TEXT_SOFT, Gravity.CENTER);
+        gateHintView.setPadding(0, Theme.px(this, 10), 0, 0);
         gateSection.addView(gateHintView);
 
         learnedButton = new Button(this);
         learnedButton.setText("我学会啦，去闯关");
-        learnedButton.setTextSize(sp(28f));
-        learnedButton.setTextColor(0xFF0D1117);
-        learnedButton.setBackgroundColor(BUTTON_COLOR);
+        learnedButton.setTextSize(Theme.sp(this, 28f));
+        learnedButton.setTextColor(Theme.TEXT);
+        learnedButton.setBackground(candyButton(Theme.MINT_DEEP, Theme.MINT, Theme.CARD_EDGE));
         learnedButton.setAllCaps(false);
         learnedButton.setFocusable(true);
-        learnedButton.setPadding(Math.round(48 * uiScale), Math.round(24 * uiScale),
-                Math.round(48 * uiScale), Math.round(24 * uiScale));
+        learnedButton.setPadding(Theme.px(this, 48), Theme.px(this, 24),
+                Theme.px(this, 48), Theme.px(this, 24));
         learnedButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
@@ -1086,12 +1072,19 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        buttonParams.topMargin = Math.round(14 * uiScale);
-        learnedButton.setLayoutParams(buttonParams);
-        gateSection.addView(learnedButton);
+        buttonParams.topMargin = Theme.px(this, 14);
+        // 按钮 + 指读那只站成一排: 吉祥物的图底和页面同为 NIGHT, 贴上去不会露出方框
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+        actions.setLayoutParams(buttonParams);
+        actions.addView(learnedButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        actions.addView(Mascot.newView(this, Mascot.READ, Theme.px(this, 150)));
+        gateSection.addView(actions);
 
-        gateFooter = buildText("", sp(22f), DIM_COLOR, Gravity.CENTER);
-        gateFooter.setPadding(0, Math.round(12 * uiScale), 0, 0);
+        gateFooter = buildText("", Theme.sp(this, 22f), Theme.DIM, Gravity.CENTER);
+        gateFooter.setPadding(0, Theme.px(this, 12), 0, 0);
         gateSection.addView(gateFooter);
         return gateSection;
     }
@@ -1103,37 +1096,29 @@ public class MainActivity extends Activity {
         statusSection.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        statusSection.addView(buildText("电视看护", sp(22f), TITLE_COLOR, Gravity.START));
+        statusSection.addView(buildText("电视看护", Theme.sp(this, 22f), Theme.SKY, Gravity.START));
 
-        reminderView = buildText("", sp(46f), MAIN_COLOR, Gravity.START);
+        reminderView = buildText("", Theme.sp(this, 46f), Theme.TEXT, Gravity.START);
         statusSection.addView(reminderView);
 
-        limitsView = buildText("", sp(24f), PARAM_COLOR, Gravity.START);
+        limitsView = buildText("", Theme.sp(this, 24f), Theme.TEXT_SOFT, Gravity.START);
         statusSection.addView(limitsView);
 
-        detailView = buildText("", sp(20f), DIM_COLOR, Gravity.START);
+        detailView = buildText("", Theme.sp(this, 20f), Theme.DIM, Gravity.START);
         statusSection.addView(detailView);
 
-        statusSection.addView(buildText("", sp(12f), DIM_COLOR, Gravity.START));
-        statusSection.addView(buildText("时间只能由家长手机上的「电视看护」修改", sp(20f), DIM_COLOR,
+        statusSection.addView(buildText("", Theme.sp(this, 12f), Theme.DIM, Gravity.START));
+        statusSection.addView(buildText("时间只能由家长手机上的「电视看护」修改", Theme.sp(this, 20f), Theme.DIM,
                 Gravity.START));
+
+        // 探头那只趴在右下角: 图底和页面同为 NIGHT, 直接贴不露方框
+        LinearLayout statusMascot = new LinearLayout(this);
+        statusMascot.setOrientation(LinearLayout.HORIZONTAL);
+        statusMascot.setGravity(Gravity.END | Gravity.BOTTOM);
+        statusMascot.addView(Mascot.newView(this, Mascot.PEAK, Theme.px(this, 130)));
+        statusSection.addView(statusMascot, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return statusSection;
-    }
-
-    /**
-     * 按屏幕短边相对电视屏(540dp)等比缩放字号 —— 同一套版面在电视和手机上占的
-     * 比例一样, 手机上不会一个大字顶掉半个屏。夹在 [0.6, 1.4] 之间, 太小的屏
-     * 也别缩到看不清。
-     */
-    private float computeUiScale() {
-        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
-        float shortSideDp = Math.min(metrics.widthPixels, metrics.heightPixels) / metrics.density;
-        return Math.max(0.6f, Math.min(1.4f, shortSideDp / LAYOUT_SHORT_SIDE_DP));
-    }
-
-    /** 电视上定稿的字号 -> 本机字号 */
-    private float sp(float tvSizeSp) {
-        return tvSizeSp * uiScale;
     }
 
     private TextView buildText(String text, float sizeSp, int color, int gravity) {
@@ -1142,7 +1127,7 @@ public class MainActivity extends Activity {
         view.setTextSize(sizeSp);
         view.setTextColor(color);
         view.setGravity(gravity);
-        view.setPadding(0, Math.round(10 * uiScale), 0, Math.round(10 * uiScale));
+        view.setPadding(0, Theme.px(this, 10), 0, Theme.px(this, 10));
         // 只读: 不给焦点, 遥控器怎么按都动不了
         view.setFocusable(false);
         view.setClickable(false);
@@ -1203,11 +1188,11 @@ public class MainActivity extends Activity {
 
     private static int remainingColor(long remainingMs) {
         if (remainingMs < 0) {
-            return PLENTY_COLOR;
+            return Theme.PLENTY;
         }
         if (remainingMs <= 0) {
-            return EXHAUSTED_COLOR;
+            return Theme.EXHAUSTED;
         }
-        return remainingMs <= RUNNING_OUT_MS ? RUNNING_OUT_COLOR : PLENTY_COLOR;
+        return remainingMs <= RUNNING_OUT_MS ? Theme.RUNNING_OUT : Theme.PLENTY;
     }
 }

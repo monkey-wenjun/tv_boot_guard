@@ -1,6 +1,7 @@
 package com.awen.tvguard;
 
 import android.app.Notification;
+import android.app.ActivityManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.AlarmManager;
@@ -20,7 +21,9 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.View;
 import android.view.WindowManager;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.Locale;
@@ -80,11 +83,16 @@ public class GuardService extends Service {
     private static final long MAX_TICK_GAP_MS = Config.TICK_INTERVAL_MS * 3;
     /** 右上角计时角标的刷新间隔 */
     private static final long TIMER_REFRESH_MS = 1000L;
-    /** 角标底板颜色: 只要一点点黑底, 主要靠文字阴影在视频画面上站住 */
-    private static final int TIMER_BADGE_BG = 0x33000000;
-    /** 角标字号与圆角, 想再大/再圆就改这两个数 */
+    /** 角标底板: 近乎不透明的深夜蓝, 吉祥物的图底同色, 贴上去不会露出一块方框 */
+    private static final int TIMER_BADGE_BG = 0xF00B1026;
+    /** 角标字号、圆角、描边粗细、吉祥物高度, 想调就改这几个数 */
     private static final float TIMER_BADGE_TEXT_SP = 16f;
-    private static final int TIMER_BADGE_RADIUS_DP = 12;
+    private static final int TIMER_BADGE_RADIUS_DP = 18;
+    private static final int TIMER_BADGE_STROKE_DP = 2;
+    private static final int TIMER_BADGE_MASCOT_DP = 30;
+    /** 剩余多少毫秒以内算"快没了" / "见底" */
+    private static final long TIMER_RUNNING_OUT_MS = 5 * 60_000L;
+    private static final long TIMER_EXHAUSTED_MS = 60_000L;
     /**
      * 发现跑掉后隔这么久才往回拉。桌面自己的切换动画要时间, 立刻 startActivity
      * 会和它撞车被系统合并掉(实测拉回广播发了、哔哩哔哩却没到前台)。
@@ -101,6 +109,13 @@ public class GuardService extends Service {
      * "刚拉起来又被杀掉"的循环(实测: 每 5 秒一次, 哔哩哔哩永远起不来)。
      */
     private static final long PULL_BACK_STABLE_MS = 20_000L;
+
+    /** 提示页连续顶不回前台这么多次(5 秒一次)就改走"回桌面杀掉播放器" */
+    private static final int HOLD_RESORT_AFTER_TICKS = 3;
+    /** 回桌面后等多久再动手: 桌面切换动画 + ROM 的前台判定都要时间 */
+    private static final long HOLD_HOME_SETTLE_MS = 1200L;
+    /** 杀掉播放器后等多久再挂提示页 */
+    private static final long HOLD_NOTICE_DELAY_MS = 800L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
@@ -159,21 +174,32 @@ public class GuardService extends Service {
     };
     /** 右上角计时角标: 在放视频的时候显示"还能看 M:SS" */
     private WindowManager timerWindowManager;
-    private TextView timerBadge;
+    /** 角标容器(吉祥物小脸 + 那行字), 真正挂到 WindowManager 上的是它 */
+    private View timerBadge;
+    private TextView timerBadgeText;
+    /** 角标底板, 剩余时间变了要跟着换描边颜色 */
+    private GradientDrawable timerBadgePlate;
     private boolean timerBadgeWanted = false;
+    /** 最近一次挂角标有没有被系统拒掉(状态页据此说明角标为什么不见) */
+    private boolean badgeAttachFailing = false;
     /** 角标每秒刷一次, 和 5 秒的 tick 解耦, 倒计时才走得准 */
     private final Runnable timerRefresh = new Runnable() {
         @Override
         public void run() {
-            if (timerBadge == null) {
+            if (timerBadge == null || timerBadgeText == null) {
                 return;
             }
-            timerBadge.setText(timerText());
+            timerBadgeText.setText(timerText());
+            applyTimerBadgeTier();
             handler.postDelayed(this, TIMER_REFRESH_MS);
         }
     };
     /** 观看会话进行中: 期间跑去看别的就持续往回拉, 直到待机/关机/手动结束 */
     private boolean watchingSession = false;
+    /** 提示页连续顶不回前台的次数 / 对应的前台包 / 兜底流程正在跑 */
+    private int holdStruggleTicks = 0;
+    private String holdStrugglePackage = null;
+    private boolean holdResortRunning = false;
     /** 拉回动作已安排未执行(防抖, 别每个 tick 都发一次 startActivity) */
     private boolean pullBackPosted = false;
     /** 距上次拉回不足这个间隔就不再拉: 重启哔哩哔哩本身要十几秒, 期间 tick 看到的还是桌面 */
@@ -640,6 +666,9 @@ public class GuardService extends Service {
         }
         held = true;
         holdReason = reason;
+        holdStruggleTicks = 0;
+        holdStrugglePackage = null;
+        holdResortRunning = false;
         watchingSession = false;
         // 拉起流程要是还在跑, 会把提示页顶掉, 先取消
         BilibiliLauncher.cancel();
@@ -692,9 +721,71 @@ public class GuardService extends Service {
         // 一次 startActivity。真跑掉了也有 46 上的巡检守护兜底拉回看护页。
         if (foreground != null && !foreground.isEmpty()
                 && !Config.PACKAGE_NAME.equals(foreground)) {
-            Log.i(Config.TAG, "提示页掉出前台(现在是 " + foreground + "), 顶回来");
-            showHoldNotice(false);
+            holdStruggleTicks = foreground.equals(holdStrugglePackage)
+                    ? holdStruggleTicks + 1 : 1;
+            holdStrugglePackage = foreground;
+            if (holdStruggleTicks >= HOLD_RESORT_AFTER_TICKS && !holdResortRunning
+                    && foreground.equals(BilibiliLauncher.targetPackage(this))) {
+                Log.i(Config.TAG, "提示页连续 " + holdStruggleTicks + " 次顶不回来(现在是 "
+                        + foreground + "), 改走回桌面杀掉播放器再挂");
+                forceHoldNotice(foreground);
+            } else {
+                Log.i(Config.TAG, "提示页掉出前台(现在是 " + foreground + "), 顶回来");
+                showHoldNotice(false);
+            }
+        } else {
+            holdStruggleTicks = 0;
+            holdStrugglePackage = null;
         }
+    }
+
+    /**
+     * 提示页怎么都顶不上来时的兜底: 回桌面 -> 杀掉播放器 -> 再挂提示页。
+     *
+     * 提示页起不来的已知根因是 SYSTEM_ALERT_WINDOW 这个 appop 被 ROM 开机复位,
+     * 这时看护自己 startActivity 会被系统按 "Abort background activity starts" 丢掉
+     * (startActivity 正常返回, 前台不变; 见 tools/tv-boot-check.sh 的说明, 它负责把
+     * 授权补回来)。热任务的 task-to-front 在这台机器上同样不可靠
+     * (见 {@link BilibiliLauncher#relaunchForPullBack}), 冷启动才稳。
+     *
+     * 不管哪种原因, 这三步都能把"孩子继续看下去"止住: 播放器被挤回后台才杀得掉,
+     * 杀完就算提示页还是挂不上, 画面也停了。(2026-10-29 实测: 提示页 17 次没顶起来,
+     * 孩子超看, 之后电视还被 300 秒关机倒计时自己关了。)
+     */
+    private void forceHoldNotice(final String playerPackage) {
+        holdResortRunning = true;
+        holdStruggleTicks = 0;
+        Intent home = new Intent(Intent.ACTION_MAIN);
+        home.addCategory(Intent.CATEGORY_HOME);
+        home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(home);
+        } catch (Exception e) {
+            Log.w(Config.TAG, "回桌面失败", e);
+        }
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                ActivityManager manager =
+                        (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+                if (manager != null) {
+                    try {
+                        // 只有回到桌面之后才杀得掉: 这 API 杀不了前台进程
+                        manager.killBackgroundProcesses(playerPackage);
+                        Log.i(Config.TAG, "已杀掉 " + playerPackage + " 的后台进程");
+                    } catch (Exception e) {
+                        Log.w(Config.TAG, "杀掉 " + playerPackage + " 失败", e);
+                    }
+                }
+                handler.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        holdResortRunning = false;
+                        showHoldNotice(false);
+                    }
+                }, HOLD_NOTICE_DELAY_MS);
+            }
+        }, HOLD_HOME_SETTLE_MS);
     }
 
     /**
@@ -753,6 +844,8 @@ public class GuardService extends Service {
         }
         held = false;
         currentNotice = null;
+        holdStruggleTicks = 0;
+        holdStrugglePackage = null;
         NoticeActivity.hide();
         resetTimer(reason);
         Log.i(Config.TAG, "解除\"停在提示页\": " + reason);
@@ -886,6 +979,10 @@ public class GuardService extends Service {
         String text = "本次 " + Formats.duration(awakeMs) + "/" + Formats.duration(limitMs)
                 + " · 今日 " + Formats.duration(DailyUsage.usedMs(this))
                 + "/" + DailyUsage.limitText(this);
+        if (badgeAttachFailing) {
+            // 角标挂不出来时状态页要说清楚为什么, 不然只看到"倒计时不见了"没法定位
+            text = text + " · 角标挂不出来(悬浮窗权限被系统复位, 需手机补授权)";
+        }
         Prefs.setStatus(this, text);
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager != null) {
@@ -919,7 +1016,7 @@ public class GuardService extends Service {
     private void setTimerBadgeVisible(boolean visible) {
         // 状态没变就不动 WindowManager; 但"该显示而上一次没挂上"(appop 被复位过)
         // 会在下一次 tick 重试, 否则角标会一直不出现
-        if (visible == timerBadgeWanted && (!visible || timerBadge != null)) {
+        if (visible == timerBadgeWanted && (!visible || timerBadgeAttached())) {
             return;
         }
         timerBadgeWanted = visible;
@@ -930,26 +1027,48 @@ public class GuardService extends Service {
         }
     }
 
+    /**
+     * 角标还在不在屏幕上。
+     *
+     * 这台 ROM 会把 SYSTEM_ALERT_WINDOW 复位成 ignore, 一复位, 系统会**悄悄把已经挂着的
+     * 悬浮窗摘掉**; 只看 timerBadge != null 就会以为它还在, 永远不再重挂。
+     */
+    private boolean timerBadgeAttached() {
+        return timerBadge != null && timerBadge.isAttachedToWindow();
+    }
+
     private void addTimerBadge() {
-        if (timerBadge != null) {
+        if (timerBadgeAttached()) {
             return;
+        }
+        if (timerBadge != null) {
+            // 手里还攥着一个已经被系统摘掉的旧容器, 先清干净再挂新的
+            removeTimerBadge();
         }
         WindowManager manager = (WindowManager) getSystemService(WINDOW_SERVICE);
         if (manager == null) {
             return;
         }
-        TextView badge = new TextView(this);
-        badge.setText(timerText());
-        badge.setTextColor(0xFFF0F6FC);
-        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, TIMER_BADGE_TEXT_SP);
-        badge.setTypeface(Typeface.DEFAULT_BOLD);
+
+        LinearLayout badge = new LinearLayout(this);
+        badge.setOrientation(LinearLayout.HORIZONTAL);
+        badge.setGravity(Gravity.CENTER_VERTICAL);
+        badge.addView(Mascot.newView(this, Mascot.PEAK, dp(TIMER_BADGE_MASCOT_DP)));
+
+        TextView text = new TextView(this);
+        text.setText(timerText());
+        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, TIMER_BADGE_TEXT_SP);
+        text.setTypeface(Typeface.DEFAULT_BOLD);
         // 视频画面深浅不定, 加一圈阴影 + 半透明底, 保证看得清
-        badge.setShadowLayer(4f, 0f, 0f, 0xFF000000);
+        text.setShadowLayer(4f, 0f, 0f, 0xFF000000);
+        badge.addView(text, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
         GradientDrawable background = new GradientDrawable();
         background.setColor(TIMER_BADGE_BG);
         background.setCornerRadius(dp(TIMER_BADGE_RADIUS_DP));
         badge.setBackground(background);
-        badge.setPadding(dp(12), dp(5), dp(12), dp(5));
+        badge.setPadding(dp(6), dp(4), dp(14), dp(4));
 
         int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -968,15 +1087,45 @@ public class GuardService extends Service {
         try {
             manager.addView(badge, params);
         } catch (Exception e) {
-            // 多半是 SYSTEM_ALERT_WINDOW 又被 ROM 复位了, 看门狗会补回来
+            // 多半是 SYSTEM_ALERT_WINDOW 又被 ROM 复位了, 下个 tick 接着试
+            badgeAttachFailing = true;
             Log.w(Config.TAG, "右上角计时角标挂不出来(SYSTEM_ALERT_WINDOW?)", e);
             return;
         }
+        badgeAttachFailing = false;
         timerWindowManager = manager;
         timerBadge = badge;
+        timerBadgeText = text;
+        timerBadgePlate = background;
+        applyTimerBadgeTier();
         handler.removeCallbacks(timerRefresh);
         handler.postDelayed(timerRefresh, TIMER_REFRESH_MS);
         Log.i(Config.TAG, "右上角计时角标已显示");
+    }
+
+    /** 剩余时间给角标上色: 充裕绿 / 快没了黄 / 见底珊瑚, 字和描边一起变。 */
+    private void applyTimerBadgeTier() {
+        int tierColor = timerTierColor();
+        if (timerBadgeText != null) {
+            timerBadgeText.setTextColor(tierColor);
+        }
+        if (timerBadgePlate != null) {
+            timerBadgePlate.setStroke(dp(TIMER_BADGE_STROKE_DP), tierColor);
+        }
+    }
+
+    private int timerTierColor() {
+        long remaining = remainingWatchMs();
+        if (remaining < 0) {
+            return Theme.PLENTY;
+        }
+        if (remaining <= TIMER_EXHAUSTED_MS) {
+            return Theme.EXHAUSTED;
+        }
+        if (remaining <= TIMER_RUNNING_OUT_MS) {
+            return Theme.RUNNING_OUT;
+        }
+        return Theme.PLENTY;
     }
 
     private void removeTimerBadge() {
@@ -992,6 +1141,8 @@ public class GuardService extends Service {
             }
         }
         timerBadge = null;
+        timerBadgeText = null;
+        timerBadgePlate = null;
         timerWindowManager = null;
         Log.i(Config.TAG, "右上角计时角标已隐藏");
     }

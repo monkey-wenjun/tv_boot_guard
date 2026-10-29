@@ -2,10 +2,10 @@ package com.awen.tvguard;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -41,6 +41,13 @@ public class StudyQuizActivity extends Activity {
                     + "上下左右前后里外中大小多少高长短远近早晚白黑红黄蓝绿灰紫猫狗鸟鱼虫马牛羊鸡鸭兔"
                     + "走跑跳飞看听说读写画玩吃喝睡起坐站拿放开去回答学习书笔纸门窗桌椅床衣帽鞋";
 
+    /** 选项卡片圆角 / 描边的版面基准数（实际像素走 Theme.px，小屏不至于变成药丸） */
+    private static final float CARD_RADIUS = 28f;
+    /** 顶部欢呼吉祥物的高（版面基准数） */
+    private static final float CHEER_TOP_HEIGHT = 100f;
+    /** 通关那一刻的大欢呼 */
+    private static final float CHEER_RESULT_HEIGHT = 160f;
+
     private static final String[] PROMPT_LISTEN = {"听一听，哪个是它？", "再听一遍，哪个是它？"};
     private static final String PROMPT_PINYIN = "这个字怎么念？";
     private static final String SAY_PICK = "，选一选哪个是";
@@ -71,7 +78,7 @@ public class StudyQuizActivity extends Activity {
             word = "一";
         }
         data = HanziData.load(this, word);
-        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF0D1117));
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Theme.NIGHT));
         setContentView(buildUi());
         startRound();
     }
@@ -86,15 +93,19 @@ public class StudyQuizActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
-        root.setBackgroundColor(0xFF0D1117);
-        root.setPadding(80, 70, 80, 60);
+        root.setBackgroundColor(Theme.NIGHT);
+        root.setPadding(Theme.px(this, 80), Theme.px(this, 70), Theme.px(this, 80), Theme.px(this, 60));
 
-        root.addView(text("认字闯关", 28, 0xFF58A6FF, Gravity.CENTER));
-        progressView = text("", 26, 0xFFFFD166, Gravity.CENTER);
-        progressView.setPadding(0, 30, 0, 20);
+        // 欢呼吉祥物常驻版面顶部（PNG 缺失时它自己 GONE + height=0，下面不会多出空洞）
+        root.addView(Mascot.newView(this, Mascot.CHEER, Theme.px(this, CHEER_TOP_HEIGHT)));
+
+        root.addView(text("认字闯关", 28, Theme.SKY, Gravity.CENTER));
+        // 进度 + ★☆ 计分行：星星是"得了几颗星"的信息，只能留文本，颜色统一柠檬黄
+        progressView = text("", 26, Theme.LEMON, Gravity.CENTER);
+        progressView.setPadding(0, Theme.px(this, 30), 0, Theme.px(this, 20));
         root.addView(progressView);
-        promptView = text("", 40, 0xFFE6EDF3, Gravity.CENTER);
-        promptView.setPadding(0, 20, 0, 40);
+        promptView = text("", 40, Theme.TEXT, Gravity.CENTER);
+        promptView.setPadding(0, Theme.px(this, 20), 0, Theme.px(this, 40));
         root.addView(promptView);
 
         optionsRow = new LinearLayout(this);
@@ -103,10 +114,10 @@ public class StudyQuizActivity extends Activity {
         root.addView(optionsRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        feedbackView = text("", 30, 0xFF9FB3C8, Gravity.CENTER);
-        feedbackView.setPadding(0, 50, 0, 0);
+        feedbackView = text("", 30, Theme.DIM, Gravity.CENTER);
+        feedbackView.setPadding(0, Theme.px(this, 50), 0, 0);
         root.addView(feedbackView);
-        root.addView(text("遥控器：左右选择，按 OK 确认", 18, 0xFF7D8590, Gravity.CENTER));
+        root.addView(text("遥控器：左右选择，按 OK 确认", 18, Theme.DIM, Gravity.CENTER));
         return root;
     }
 
@@ -163,19 +174,19 @@ public class StudyQuizActivity extends Activity {
     private Button optionButton(final String label, final boolean correct) {
         final Button button = new Button(this);
         button.setText(label);
-        button.setTextSize(label.length() > 2 ? 34 : 68);
-        button.setMinWidth(300);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, label.length() > 2 ? 34 : 68));
+        button.setMinWidth(Theme.px(this, 300));
         button.setAllCaps(false);
-        button.setTextColor(0xFFE6EDF3);
-        button.setBackground(gradient(0xFF2B3038, 0xFF454C56));
+        button.setTextColor(Theme.TEXT);
+        button.setBackground(optionCard(false));
         button.setFocusable(true);
-        button.setPadding(40, 20, 40, 20);
+        button.setPadding(Theme.px(this, 40), Theme.px(this, 20), Theme.px(this, 40), Theme.px(this, 20));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.leftMargin = 44;
-        params.rightMargin = 44;
+        params.leftMargin = Theme.px(this, 44);
+        params.rightMargin = Theme.px(this, 44);
         button.setLayoutParams(params);
-        // 遥控器焦点反馈：选中时整块变亮蓝 + 前面加 ▶（自定义背景会把 focus 效果盖掉，
+        // 遥控器焦点反馈：选中时整块变亮色软糖 + 前面加 ▶（自定义背景会把 focus 效果盖掉，
         // 所以自己画；不这么做孩子根本看不出选到哪了）
         button.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override
@@ -184,10 +195,12 @@ public class StudyQuizActivity extends Activity {
                     return;   // 已经判过对错（绿/红）的按钮不再改外观
                 }
                 if (focused) {
-                    button.setBackground(gradient(0xFF1F6FEB, 0xFF58A6FF));
+                    button.setBackground(optionCard(true));
+                    button.setTextColor(Theme.NIGHT);   // 软糖是亮色底，白字压不住
                     button.setText("▶ " + label);
                 } else {
-                    button.setBackground(gradient(0xFF2B3038, 0xFF454C56));
+                    button.setBackground(optionCard(false));
+                    button.setTextColor(Theme.TEXT);
                     button.setText(label);
                 }
             }
@@ -202,8 +215,9 @@ public class StudyQuizActivity extends Activity {
                     answered = true;
                     stars++;
                     button.setTag("marked");
-                    button.setBackground(gradient(0xFF1F883D, 0xFF3FD06A));
-                    feedbackView.setTextColor(0xFF3FD06A);
+                    button.setBackground(judgedCard(Theme.MINT));
+                    button.setTextColor(Theme.NIGHT);
+                    feedbackView.setTextColor(Theme.MINT);
                     feedbackView.setText("答对啦 ★");
                     speak(SAY_RIGHT);
                     optionsRow.postDelayed(new Runnable() {
@@ -215,8 +229,9 @@ public class StudyQuizActivity extends Activity {
                 } else {
                     // 答错不判死：标红、给提示，可以继续选（这颗星就拿不到了）
                     button.setTag("marked");
-                    button.setBackground(gradient(0xFF8B2C2C, 0xFFF85149));
-                    feedbackView.setTextColor(0xFFF85149);
+                    button.setBackground(judgedCard(Theme.CORAL));
+                    button.setTextColor(Theme.NIGHT);
+                    feedbackView.setTextColor(Theme.CORAL);
                     feedbackView.setText("再想想～");
                     speak(SAY_WRONG);
                 }
@@ -237,10 +252,13 @@ public class StudyQuizActivity extends Activity {
     private void finishRound() {
         progressView.setText("闯关结束　" + starText());
         if (stars >= PASS) {
-            feedbackView.setTextColor(0xFF3FD06A);
+            feedbackView.setTextColor(Theme.MINT);
             feedbackView.setText("通过啦！去看电视吧");
             speak(SAY_PASS);
             optionsRow.removeAllViews();
+            // 选项已经清空，把欢呼吉祥物摆在这个位置；没有 PNG 时它是 GONE，
+            // 这一行就跟原来一样留空，不会多出半个空洞
+            optionsRow.addView(Mascot.newView(this, Mascot.CHEER, Theme.px(this, CHEER_RESULT_HEIGHT)));
             setResult(RESULT_OK, new Intent().putExtra("stars", stars));
             optionsRow.postDelayed(new Runnable() {
                 @Override
@@ -249,7 +267,7 @@ public class StudyQuizActivity extends Activity {
                 }
             }, 2500);
         } else {
-            feedbackView.setTextColor(0xFFFFD166);
+            feedbackView.setTextColor(Theme.LEMON);
             feedbackView.setText("差一点点，换一批题再来");
             speak(SAY_RETRY);
             optionsRow.removeAllViews();
@@ -319,19 +337,31 @@ public class StudyQuizActivity extends Activity {
         }, "quiz-voice").start();
     }
 
+    /** size 是电视上定稿的字号(sp)，本机按 uiScale 折一下，手机上不会一个大字顶掉半屏 */
     private TextView text(String content, float sizeSp, int color, int gravity) {
         TextView view = new TextView(this);
         view.setText(content);
-        view.setTextSize(sizeSp);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, sizeSp));
         view.setTextColor(color);
         view.setGravity(gravity);
         return view;
     }
 
-    private GradientDrawable gradient(int fromColor, int toColor) {
-        GradientDrawable drawable = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT, new int[]{fromColor, toColor});
-        drawable.setCornerRadius(28f);
-        return drawable;
+    /**
+     * 选项卡片底。未聚焦是夜空里的暗卡片 + 亮色描边，聚焦是「天蓝→葡萄紫」的软糖（下沿
+     * 露出一条深色当厚度）—— 孩子坐得远，聚焦态必须一眼分得出，否则按 OK 前不知道选到哪。
+     */
+    private Drawable optionCard(boolean focused) {
+        float radius = Theme.px(this, CARD_RADIUS);
+        if (focused) {
+            return Theme.candy(Theme.SKY, Theme.GRAPE, Theme.CARD_EDGE, radius, Theme.px(this, 8f));
+        }
+        return Theme.card(Theme.CARD, Theme.CARD, Theme.CARD_EDGE, radius, Theme.px(this, 3f));
+    }
+
+    /** 判完对错（对/错）的卡片：整块实心糖果色，和聚焦态的渐变明显区分 */
+    private Drawable judgedCard(int color) {
+        return Theme.card(color, color, Theme.CARD_EDGE,
+                Theme.px(this, CARD_RADIUS), Theme.px(this, 4f));
     }
 }

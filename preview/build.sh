@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 认字页预览版（装手机上看效果用），复用电视端的 HanziData / StrokeOrderView 和
-# 同一份 assets/hanzi 数据。
+# 预览壳（装手机上看电视端真实界面）：整个 src 一起编，页面直接拉起电视端那几个 Activity，
+# 用的也是同一份 assets（hanzi 数据 + mascot 吉祥物）。
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -35,14 +35,13 @@ echo "[1/5] aapt2"
     "$BUILD_DIR/res.zip"
 
 echo "[2/5] javac"
+# 全量编 src/：预览壳要拉起电视端那几个 Activity，而它们的依赖链（Prefs / QuietHours /
+# Holidays / Formats …）手工列清单迟早漏一个。没在 manifest 里声明的类在手机上起不来，
+# 多编进来的 GuardService / MainActivity 只是躺在 dex 里，不会被拉活。
 "$JAVA_HOME/bin/javac" -source 8 -target 8 -nowarn \
     -bootclasspath "$ANDROID_JAR" -cp "$ANDROID_JAR" \
     -d "$BUILD_DIR/classes" \
-    "$PROJECT_DIR/src/com/awen/tvguard/Config.java" \
-    "$PROJECT_DIR/src/com/awen/tvguard/Prefs.java" \
-    "$PROJECT_DIR/src/com/awen/tvguard/HanziVoice.java" \
-    "$PROJECT_DIR/src/com/awen/tvguard/HanziData.java" \
-    "$PROJECT_DIR/src/com/awen/tvguard/StrokeOrderView.java" \
+    $(find "$PROJECT_DIR/src" -name '*.java') \
     "$HERE/src/com/awen/tvguard/PreviewActivity.java"
 
 echo "[3/5] d8"

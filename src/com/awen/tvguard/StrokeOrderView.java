@@ -76,14 +76,14 @@ public class StrokeOrderView extends View {
 
     public StrokeOrderView(Context context, AttributeSet attrs) {
         super(context, attrs);
-        panelPaint.setColor(0xFF151B23);
-        donePaint.setColor(0xFF5C6B7F);            // 已经写过的笔画：暗一点但不至于看不见
-        currentPaint.setColor(0xFF7FD1FF);         // 正在写的这一笔：亮
+        panelPaint.setColor(Theme.NIGHT);
+        donePaint.setColor(Theme.DIM);              // 已经写过的笔画：暗一点但不至于看不见
+        currentPaint.setColor(Theme.SKY);           // 正在写的这一笔：亮
         brushPaint.setStyle(Paint.Style.STROKE);
         brushPaint.setStrokeWidth(BRUSH);
         brushPaint.setStrokeCap(Paint.Cap.ROUND);
         brushPaint.setStrokeJoin(Paint.Join.ROUND);
-        labelPaint.setColor(0xFF9FB3C8);
+        labelPaint.setColor(Theme.TEXT_SOFT);
         setLayerType(LAYER_TYPE_SOFTWARE, null);   // clipPath 在软件层最稳
     }
 

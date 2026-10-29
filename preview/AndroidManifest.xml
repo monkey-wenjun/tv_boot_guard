@@ -3,8 +3,14 @@
     package="com.awen.tvguard.preview">
 
     <!--
-      只在手机/平板上「看效果」用：把认字页那段 UI（大字 + 拼音声调 + 笔画名 + 笔顺动画）
-      摆出来，不带走看护逻辑 —— 不拉哔哩哔哩、不计时、不关机。
+      只在手机/平板上「看效果」用：顶部菜单直接打开电视端那几个界面，
+      底下再摆一份认字页抄本（真正的认字页在 MainActivity 里，它一打开就会
+      GuardService.start() 抢前台，所以不能进这个壳）。
+
+      下面三个 Activity 的 android:name 必须写全限定类名：本 manifest 的 package 是
+      com.awen.tvguard.preview，写 ".NoticeActivity" 会被解析成 preview 包下的类，
+      而类的 package 声明是 com.awen.tvguard（和电视端同一个 dex 全量编出来）。
+      包名不同 → 可以和电视端 App 共存装在同一台机器上。
     -->
     <uses-permission android:name="android.permission.INTERNET" />
 
@@ -23,5 +29,34 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!--
+          到点提示页：抄电视端的 launchMode（show() 本来就带 NEW_TASK，行为一致）。
+          电视上的 fullscreen 主题也照抄 —— 预览要看的正是那块全屏版面。
+          excludeFromRecents 故意不抄：这一页把 BACK 吞了（onBackPressed 空实现），
+          手机上唯一的退路是最近任务里划掉，再 excludeFromRecents 就把人锁死了。
+          那条「家长解锁」入口也给着（unlock=true），否则解锁面板没法看；
+          只是别真把密码输对走完 —— 最后一步会 GuardService.sendCommand()，
+          而 GuardService 没在这个 manifest 里声明，起服务会抛异常（好在服务也真起不来）。
+        -->
+        <activity
+            android:name="com.awen.tvguard.NoticeActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
+
+        <!-- 认字闯关：configChanges 照抄，免得转屏重建版面看不出原样 -->
+        <activity
+            android:name="com.awen.tvguard.StudyQuizActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:exported="false"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
+
+        <!-- 开机问答：同样不抄 excludeFromRecents（这页也不给 BACK 退） -->
+        <activity
+            android:name="com.awen.tvguard.HabitQuizActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:exported="false"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
     </application>
 </manifest>

@@ -13,14 +13,20 @@
 #   - 看护进程被杀 / 电视停在系统桌面时, 把看护页拉回前台。
 #
 # 用法:
-#   tv-boot-check.sh keepalive   # 没在跑就拉起常驻守护(cron 每分钟调一次)
-#   tv-boot-check.sh daemon      # 常驻循环本体(默认 10 秒一轮)
-#   tv-boot-check.sh status      # 看守护在不在 + 电视当前状态 + 最近日志
-#   tv-boot-check.sh once        # 前台跑一轮(手动排查用)
+#   tv-boot-check.sh keepalive        # 没在跑就拉起常驻守护(补授权 + 抢回看护页)
+#   tv-boot-check.sh keepalive-grant  # 同上, 但**只补授权/补服务, 不抢画面**(2026-10-29 起的默认推荐)
+#   tv-boot-check.sh daemon           # 常驻循环本体(默认 10 秒一轮)
+#   tv-boot-check.sh status           # 看守护在不在 + 电视当前状态 + 最近日志
+#   tv-boot-check.sh once             # 前台跑一轮(手动排查用)
 #
 # 46 上的部署(cron 里只留 keepalive 这一条):
 #
-#   * * * * * /home/wenjun/tv-boot-check/tv-boot-check.sh keepalive >/dev/null 2>&1
+#   * * * * * /home/wenjun/tv-boot-check/tv-boot-check.sh keepalive-grant >/dev/null 2>&1
+#
+# 为什么是 keepalive-grant 而不是 keepalive: 机主 2026-10-10 要求"不要自动唤起",
+# 把整条 cron 注释掉了 —— 结果 19 天里 ROM 每次开机复位的 SYSTEM_ALERT_WINDOW 没人补,
+# 角标挂不出来、到点提示页也起不来(2026-10-29 孩子因此超看)。抢画面那半句去掉,
+# 补授权这半句留着, 两头都不委屈。
 #
 # 为什么是常驻守护而不是每 2 分钟一条 cron (2026-09-15 改的):
 #   冷启动时 ROM 要用几十秒才把 adbd 拉起来, 而看护在开机后 23~50 秒就试着
@@ -50,6 +56,12 @@ PID_FILE="$STATE_DIR/pid"
 POLL_SECONDS="${TV_BOOT_CHECK_POLL:-10}"
 PROBE_TIMEOUT="${TV_BOOT_CHECK_PROBE_TIMEOUT:-15}"
 REPEAT_LOG_SECONDS="${TV_BOOT_CHECK_REPEAT_LOG:-300}"
+# 只补授权、不抢画面(2026-10-29 机主定, 用法 keepalive-grant / daemon-grant):
+# 前台停在别的应用时不再把看护页顶回来 —— 大人用电视的时候被巡检抢走画面就是这么来的。
+# 但授权和看护服务必须继续补: SYSTEM_ALERT_WINDOW 被 ROM 开机复位成 ignore 之后,
+# 角标挂不出来, 到点提示页的 startActivity 也会被系统按"Abort background activity
+# starts"丢掉, 孩子就直接越过管控继续看了(2026-10-29 实测踩过)。
+GRANT_ONLY="${TV_BOOT_CHECK_GRANT_ONLY:-0}"
 
 # 看护/哔哩哔哩的包名, 和 tv-auto-off.sh 用的是同一套
 GUARD_PKG="com.awen.tvguard"
@@ -125,21 +137,22 @@ heal_grants() {
     '
 }
 
-# 前台巡检: 看护没了就补后台服务, 停在桌面/别的应用就把看护页拉回前台。
-check_foreground() {
-    local serial="$1" guard_pid foreground
+# 看护进程不在了就补回来(不动屏幕)。
+ensure_service() {
+    local serial="$1" guard_pid
     guard_pid="$(tvsh "$serial" "pidof $GUARD_PKG" | tr -d '\r')"
+    [ -n "$guard_pid" ] && return 0
+    # 注意: GuardService 是 exported=false, shell 的 am start-foreground-service 会被
+    # ROM 拒掉("Requires permission not exported from uid"), 所以走 JobScheduler ——
+    # 看护一直登记着 setPersisted 的 2001/2002 任务, 强制跑一下就能把服务叫回来,
+    # 而且不会像 am start 那样动屏幕(小孩正看着的时候别抢他的画面)。
+    adb_do -s "$serial" shell "cmd jobscheduler run -f $GUARD_PKG 2001" >/dev/null 2>&1
+    note "看护进程不在, 已补起 GuardService ($serial)"
+}
 
-    if [ -z "$guard_pid" ]; then
-        # 看护进程不在了: 先补后台服务(计时/关机兜底都靠它)
-        # 注意: GuardService 是 exported=false, shell 的 am start-foreground-service 会被
-        # ROM 拒掉("Requires permission not exported from uid"), 所以走 JobScheduler ——
-        # 看护一直登记着 setPersisted 的 2001/2002 任务, 强制跑一下就能把服务叫回来,
-        # 而且不会像 am start 那样动屏幕(小孩正看着的时候别抢他的画面)。
-        adb_do -s "$serial" shell "cmd jobscheduler run -f $GUARD_PKG 2001" >/dev/null 2>&1
-        note "看护进程不在, 已补起 GuardService ($serial)"
-    fi
-
+# 停在桌面/别的应用时把看护页拉回前台。直播信号源和哔哩哔哩都不去抢。
+pull_guard_page() {
+    local serial="$1" foreground
     foreground="$(tvsh "$serial" \
         'dumpsys activity activities 2>/dev/null | grep -m1 mResumedActivity' | tr -d '\r')"
 
@@ -175,7 +188,11 @@ pass() {
     healed="$(heal_grants "$serial")"
     [ -n "$healed" ] && note "$healed"
 
-    check_foreground "$serial"
+    ensure_service "$serial"
+    if [ "$GRANT_ONLY" = "1" ]; then
+        return 0
+    fi
+    pull_guard_page "$serial"
 }
 
 run_daemon() {
@@ -185,7 +202,7 @@ run_daemon() {
         exit 0
     fi
     echo $$ >"$PID_FILE"
-    log "巡检守护启动 (pid $$, 每 ${POLL_SECONDS} 秒一轮)"
+    log "巡检守护启动 (pid $$, 每 ${POLL_SECONDS} 秒一轮, 只补授权=${GRANT_ONLY})"
     trap 'log "巡检守护退出 (pid $$)"; exit 0' TERM INT
     while true; do
         pass
@@ -218,6 +235,10 @@ case "${1:-once}" in
 daemon)
     run_daemon
     ;;
+daemon-grant)
+    GRANT_ONLY=1
+    run_daemon
+    ;;
 keepalive)
     if daemon_running; then
         exit 0
@@ -225,8 +246,21 @@ keepalive)
     setsid nohup "$0" daemon >>"$RUN_LOG" 2>&1 &
     log "keepalive: 拉起巡检守护"
     ;;
+keepalive-grant)
+    if daemon_running; then
+        exit 0
+    fi
+    setsid nohup "$0" daemon-grant >>"$RUN_LOG" 2>&1 &
+    log "keepalive: 拉起巡检守护(只补授权, 不抢画面)"
+    ;;
 once)
     log "手动巡检一轮"
+    pass
+    show_status
+    ;;
+once-grant)
+    GRANT_ONLY=1
+    log "手动巡检一轮(只补授权)"
     pass
     show_status
     ;;
@@ -234,7 +268,7 @@ status)
     show_status
     ;;
 *)
-    echo "用法: $0 [keepalive|daemon|status|once]" >&2
+    echo "用法: $0 [keepalive|keepalive-grant|daemon|daemon-grant|status|once|once-grant]" >&2
     exit 2
     ;;
 esac

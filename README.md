@@ -228,7 +228,7 @@ HOME 是系统级按键, 应用只能吞掉自己界面里的按键 (认字页�
 `daemon` 循环**(每 10 秒一轮):
 
 ```
-* * * * * /home/wenjun/tv-boot-check/tv-boot-check.sh keepalive >/dev/null 2>&1
+* * * * * /home/wenjun/tv-boot-check/tv-boot-check.sh keepalive-grant >/dev/null 2>&1
 ```
 
 电视亮屏时它每轮做三件事, 全部幂等:
@@ -239,6 +239,13 @@ HOME 是系统级按键, 应用只能吞掉自己界面里的按键 (认字页�
    com.awen.tvguard` (ROM 会按"遥控器最近用过的应用"改写它, 周期写回防漂移);
 3. **巡检前台**: 看护进程被杀就补起 GuardService; 停在系统桌面/别的应用
    就 `am start` 把看护页拉回前台。
+
+⚠️ 第 3 条里"`am start` 把看护页拉回前台"只在 `keepalive` / `daemon` 下做;
+`keepalive-grant` / `daemon-grant` 是**只补授权、不抢画面**(看护服务被杀照样补起,
+只是不动屏幕)。机主 2026-10-10 嫌"大人用电视时被抢画面"把整条 cron 注释掉了,
+结果 19 天没人补授权: 角标挂不出来、到点提示页的 `startActivity` 被系统按
+"Abort background activity starts" 丢弃, 孩子直接超看(2026-10-29)。所以默认改成
+`keepalive-grant` —— 抢画面那半句去掉, 补授权这半句留着。
 
 日志只记"真的动了手"的行(同一条消息 5 分钟内不重复, 否则一轮一条会把日志刷爆),
 在 46 的 `~/tv-boot-check/run.log`; 排查用
@@ -665,8 +672,8 @@ Wi-Fi `bc:5c:17:06:55:5c` 拿 192.168.1.168, 连的时候注意是哪个。
 
 | 位置 | 现在 | 恢复 |
 |---|---|---|
-| 46 cron 保活 | `tv-boot-check.sh keepalive` 注释成 `# [PAUSED 20261010-064954 …]`; 备份 `46:~/crontab-backups/crontab.20261010-064954.bak` | 去掉 `# [PAUSED …]` 前缀, 或 `crontab ~/crontab-backups/crontab.20261010-064954.bak` |
-| 46 巡检守护 | `kill $(cat ~/tv-boot-check/state/pid)`（日志里是「巡检守护退出」） | 跑一次 `~/tv-boot-check/tv-boot-check.sh keepalive` |
+| 46 cron 保活 | 2026-10-29 恢复，换成 `keepalive-grant`（只补授权、不抢画面）；改前的 crontab 备份在 `46:~/crontab-backups/crontab.20261029-100135.before-grant.bak` | 要它继续抢画面: 把 `keepalive-grant` 改回 `keepalive`; 要全关: 注释掉那一行 |
+| 46 巡检守护 | 在跑（grant-only，pid 见 `~/tv-boot-check/state/pid`） | `kill $(cat ~/tv-boot-check/state/pid)`（记得连 cron 一起关，否则一分钟内被 keepalive 拉回） |
 | 电视看护进程 | `am force-stop com.awen.tvguard` | `am start -n com.awen.tvguard/.MainActivity` |
 | 电视唤醒首屏 | `settings_startup_source_custom_pkg_key` = `com.jamdeo.tv.vod`（原来是 `com.awen.tvguard`） | 改回 `com.awen.tvguard` |
 
