@@ -1056,14 +1056,14 @@ public class GuardService extends Service {
         LinearLayout badge = new LinearLayout(this);
         badge.setOrientation(LinearLayout.HORIZONTAL);
         badge.setGravity(Gravity.CENTER_VERTICAL);
-        badge.addView(Mascot.newView(this, Mascot.PEAK, dp(TIMER_BADGE_MASCOT_DP)));
+        badge.addView(Mascot.cutoutView(this, Mascot.PEAK, dp(TIMER_BADGE_MASCOT_DP)));
 
         TextView text = new TextView(this);
         text.setText(timerText());
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, TIMER_BADGE_TEXT_SP);
         text.setTypeface(Typeface.DEFAULT_BOLD);
         // 视频画面深浅不定, 加一圈阴影 + 半透明底, 保证看得清
-        text.setShadowLayer(4f, 0f, 0f, 0xFF000000);
+        text.setShadowLayer(3f, 0f, 0f, 0xFF000000);
         badge.addView(text, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -1071,7 +1071,7 @@ public class GuardService extends Service {
         background.setColor(TIMER_BADGE_BG);
         background.setCornerRadius(dp(TIMER_BADGE_RADIUS_DP));
         badge.setBackground(background);
-        badge.setPadding(dp(6), dp(4), dp(14), dp(4));
+        badge.setPadding(dp(5), dp(3), dp(11), dp(3));
 
         int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -1085,8 +1085,8 @@ public class GuardService extends Service {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.RIGHT;
-        params.x = dp(32);
-        params.y = dp(24);
+        params.x = dp(TIMER_BADGE_INSET_X_DP);
+        params.y = dp(TIMER_BADGE_INSET_Y_DP);
         try {
             manager.addView(badge, params);
         } catch (Exception e) {
