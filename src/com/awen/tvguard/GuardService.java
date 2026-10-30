@@ -83,13 +83,16 @@ public class GuardService extends Service {
     private static final long MAX_TICK_GAP_MS = Config.TICK_INTERVAL_MS * 3;
     /** 右上角计时角标的刷新间隔 */
     private static final long TIMER_REFRESH_MS = 1000L;
-    /** 角标底板: 近乎不透明的深夜蓝, 吉祥物的图底同色, 贴上去不会露出一块方框 */
-    private static final int TIMER_BADGE_BG = 0xF00B1026;
+    /** 角标底板: 半透明深夜蓝, 只给字垫一层底, 不挡后面的画面(吉祥物的纯色底另抠掉) */
+    private static final int TIMER_BADGE_BG = 0x660B1026;
     /** 角标字号、圆角、描边粗细、吉祥物高度, 想调就改这几个数 */
-    private static final float TIMER_BADGE_TEXT_SP = 16f;
-    private static final int TIMER_BADGE_RADIUS_DP = 18;
+    private static final float TIMER_BADGE_TEXT_SP = 12f;
+    private static final int TIMER_BADGE_RADIUS_DP = 13;
     private static final int TIMER_BADGE_STROKE_DP = 2;
-    private static final int TIMER_BADGE_MASCOT_DP = 30;
+    private static final int TIMER_BADGE_MASCOT_DP = 22;
+    /** 角标离屏幕右上角的距离 */
+    private static final int TIMER_BADGE_INSET_X_DP = 32;
+    private static final int TIMER_BADGE_INSET_Y_DP = 8;
     /** 剩余多少毫秒以内算"快没了" / "见底" */
     private static final long TIMER_RUNNING_OUT_MS = 5 * 60_000L;
     private static final long TIMER_EXHAUSTED_MS = 60_000L;
