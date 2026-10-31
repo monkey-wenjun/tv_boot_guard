@@ -92,11 +92,11 @@ final class QuietHours {
     }
 
     static String schoolMessage(Context context) {
-        return "现在该上学啦\n\n（" + schoolText(context) + " 不能看电视）\n\n放学回来再看吧";
+        return "现在该上学啦\n（" + schoolText(context) + " 不能看电视）\n放学回来再看吧";
     }
 
     static String nightMessage(Context context) {
-        return "该睡觉啦\n\n（" + nightText(context) + " 不能看电视）\n\n明天再看吧";
+        return "该睡觉啦\n（" + nightText(context) + " 不能看电视）\n明天再看吧";
     }
 
     static String schoolText(Context context) {

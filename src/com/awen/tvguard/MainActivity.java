@@ -893,7 +893,7 @@ public class MainActivity extends Activity {
             GuardService.sendCommand(this, GuardService.EXTRA_SHUTDOWN_NOW);
         }
         if (getIntent().getBooleanExtra("show_notice", false)) {
-            NoticeActivity.show(this, "电视看护\n\n这是一条测试提示",
+            NoticeActivity.show(this, "电视看护\n这是一条测试提示",
                     Formats.duration(Prefs.blockCountdownSeconds(this) * 1000L) + " 后关机",
                     true);
         }
