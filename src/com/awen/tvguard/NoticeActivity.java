@@ -440,7 +440,7 @@ public class NoticeActivity extends Activity {
         cloud.setGravity(Gravity.CENTER_HORIZONTAL);
         cloud.setBackground(Theme.card(Theme.CARD, Theme.NIGHT, Theme.CARD_EDGE,
                 Theme.px(this, 32f), Theme.dip(this, 2f)));
-        int inner = Theme.dip(this, 28f);
+        int inner = Theme.dip(this, 20f);
         cloud.setPadding(inner, inner, inner, inner);
         return cloud;
     }
@@ -479,7 +479,7 @@ public class NoticeActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER);
-        int pad = Theme.dip(this, 40f);
+        int pad = Theme.dip(this, 20f);
         root.setPadding(pad, pad, pad, pad);
         scroll.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -495,7 +495,7 @@ public class NoticeActivity extends Activity {
         title.setGravity(Gravity.CENTER);
         cloud.addView(title);
 
-        int gap = Theme.dip(this, 20f);
+        int gap = Theme.dip(this, 14f);
 
         LinearLayout.LayoutParams mascotParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -586,7 +586,7 @@ public class NoticeActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER);
-        int pad = Theme.dip(this, 32f);
+        int pad = Theme.dip(this, 20f);
         root.setPadding(pad, pad, pad, pad);
         scroll.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
