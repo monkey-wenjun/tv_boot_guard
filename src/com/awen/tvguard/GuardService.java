@@ -906,20 +906,20 @@ public class GuardService extends Service {
             return QuietHours.nightMessage(this);
         }
         if (reason == BLOCK_DAILY) {
-            return "今天的时间已经用完啦\n\n明天再来吧\n（每天 0 点自动重置）";
+            return "今天的时间已经用完啦\n明天再来吧\n（每天 0 点自动重置）";
         }
         if (reason == BLOCK_COOLDOWN) {
-            return "休息一下\n\n还要等 " + Formats.duration(PlayGate.cooldownRemainingMs(this))
+            return "休息一下\n还要等 " + Formats.duration(PlayGate.cooldownRemainingMs(this))
                     + " 才能再看";
         }
         if (reason == SHUTDOWN_MANUAL) {
-            return "电视看护\n\n正在关机";
+            return "电视看护\n正在关机";
         }
         StringBuilder sb = new StringBuilder();
-        sb.append("这一轮看够 ").append(Prefs.limitMinutes(this)).append(" 分钟啦\n\n");
+        sb.append("这一轮看够 ").append(Prefs.limitMinutes(this)).append(" 分钟啦\n");
         int cooldown = Prefs.cooldownMinutes(this);
         if (cooldown > 0) {
-            sb.append("休息 ").append(cooldown).append(" 分钟再来吧\n\n");
+            sb.append("休息 ").append(cooldown).append(" 分钟再来吧\n");
         }
         long remaining = DailyUsage.remainingMs(this);
         if (remaining >= 0) {
