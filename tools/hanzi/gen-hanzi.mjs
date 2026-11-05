@@ -3,7 +3,13 @@
 //
 // 数据来源（都在 tools/hanzi/README.md 里记了许可证）：
 //   · 笔顺图形 graphics.txt —— makemeahanzi，Arphic Public License
-//   · 拼音 + 笔画名称 —— cnchar / cnchar-order，MIT
+//   · 拼音 —— makemeahanzi 的 dictionary.txt（首选读音），没有该字时退回 cnchar
+//   · 笔画名称 —— cnchar / cnchar-order，MIT
+//
+// 拼音为什么不直接用 cnchar：它那份是全读音表，'low' 精度挑出来的常常是僻读，
+// 雨→yù、沙→shà、跑→páo、主→zhù、令→líng（该是 yǔ/shā/pǎo/zhǔ/lìng），
+// 整个 assets/hanzi 里中招 469 个字。dictionary.txt 和笔顺图形同源、同一个仓库，
+// 之前下载了但没用上。
 //
 // 用法：
 //   node tools/hanzi/gen-hanzi.mjs [--out assets/hanzi] [--all]
@@ -20,6 +26,7 @@ const require = createRequire(import.meta.url);
 
 const CACHE = process.env.HANZI_CACHE || path.join(os.homedir(), '.cache/tvguard-hanzi');
 const GRAPHICS = path.join(CACHE, 'graphics.txt');
+const DICTIONARY = path.join(CACHE, 'dictionary.txt');
 
 const args = process.argv.slice(2);
 const outDir = valueOf('--out') || 'assets/hanzi';
@@ -54,6 +61,66 @@ function toneOf(pinyin) {
     return 0;
 }
 
+/** 多音字里权威表挑的那一读不适合课堂，手动定；键是字，值是要显示的拼音 */
+const PINYIN_OVERRIDE = {
+    长: 'cháng',   // dictionary.txt 给 zhǎng（生长/长幼），字表里考的是「长短」
+};
+
+/**
+ * dictionary.txt：字 -> 首选读音数组（["yǔ"] 这样）。33MB JSONL，只给需要的字建索引。
+ */
+function loadDictionary() {
+    if (!fs.existsSync(DICTIONARY)) {
+        console.error(`缺少 ${DICTIONARY}（拼音的来源），先下一次：`);
+        console.error('  curl -sLO https://raw.githubusercontent.com/skishore/makemeahanzi/master/dictionary.txt');
+        console.error('  —— 缓存目录和命令见 tools/hanzi/README.md');
+        process.exit(1);
+    }
+    const map = new Map();
+    for (const line of fs.readFileSync(DICTIONARY, 'utf8').split('\n')) {
+        if (!line.trim()) continue;
+        let entry;
+        try {
+            entry = JSON.parse(line);
+        } catch {
+            continue;
+        }
+        const ch = entry.character;
+        const pinyin = Array.isArray(entry.pinyin) ? entry.pinyin[0] : entry.pinyin;
+        if (ch && [...ch].length === 1 && pinyin) {
+            map.set(ch, String(pinyin).toLowerCase());
+        }
+    }
+    return map;
+}
+
+const dictionary = loadDictionary();
+
+let fromDictionary = 0;
+let fromCnchar = 0;
+let fromOverride = 0;
+let corrected = 0;
+
+/**
+ * 这个字念什么：dictionary.txt 的首选读音优先；它没标声调（子→zi 这类轻声写法）
+ * 或者查不到这个字，才退回 cnchar。
+ */
+function pinyinOf(word) {
+    if (PINYIN_OVERRIDE[word]) {
+        fromOverride++;
+        return PINYIN_OVERRIDE[word];
+    }
+    const fromTable = dictionary.get(word);
+    if (fromTable && toneOf(fromTable) > 0) {
+        fromDictionary++;
+        if (fromTable !== (cnchar.spell(word, 'tone', 'low') || '').toLowerCase()) {
+            corrected++;
+        }
+        return fromTable;
+    }
+    fromCnchar++;
+    return (cnchar.spell(word, 'tone', 'low') || '').toLowerCase();
+}
 /** 压缩路径字符串：去掉命令字母后的空格、去掉没必要的 .0 */
 function compactPath(d) {
     return d.replace(/([A-Za-z])\s+/g, '$1').replace(/(\d)\.0(?![0-9])/g, '$1');
@@ -114,7 +181,7 @@ for (const line of lines) {
         continue;
     }
 
-    const pinyin = (cnchar.spell(ch, 'tone', 'low') || '').toLowerCase();
+    const pinyin = pinyinOf(ch);
     if (!pinyin) noPinyin++;
 
     const orderLetters = (cnchar.stroke(ch, 'order') || [])[0] || '';
@@ -144,3 +211,6 @@ const mb = (bytes / 1048576).toFixed(1);
 console.log(`生成 ${written} 个字 → ${outDir}（跳过 ${skipped} 个不在字表的）`);
 console.log(`总体积 ${mb} MB，平均 ${(bytes / Math.max(1, written) / 1024).toFixed(1)} KB/字`);
 console.log(`没有拼音 ${noPinyin} 个，没有笔画名 ${noName} 个`);
+console.log(`拼音来源：dictionary.txt ${fromDictionary} 个，cnchar 兜底 ${fromCnchar} 个，`
+        + `手动指定 ${fromOverride} 个`);
+console.log(`其中和 cnchar 给的不一样（按权威表改正的）${corrected} 个`);

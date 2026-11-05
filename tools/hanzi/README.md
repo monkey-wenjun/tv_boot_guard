@@ -7,7 +7,14 @@
 | 内容 | 来源 | 许可证 |
 | --- | --- | --- |
 | 笔顺图形（`strokes` 路径 + `medians` 中线） | [makemeahanzi](https://github.com/skishore/makemeahanzi) `graphics.txt` | Arphic Public License（衍生自 Arphic PL KaitiM GB / UKai 字体） |
-| 拼音（带声调）、笔画名称 | [cnchar](https://github.com/theajack/cnchar) + `cnchar-order` | MIT |
+| 拼音（带声调） | [makemeahanzi](https://github.com/skishore/makemeahanzi) `dictionary.txt` 的首选读音；该字查不到或没标调时退回 cnchar | Arphic Public License（字典部分为 LGPL，见下） |
+| 笔画名称 | [cnchar](https://github.com/theajack/cnchar) + `cnchar-order` | MIT |
+
+拼音曾经只用 cnchar，但它那份是全读音表，`spell(ch,'tone','low')` 挑出来的常常不是
+课堂读音：雨→yù、沙→shà、跑→páo、主→zhù、令→líng（应为 yǔ/shā/pǎo/zhǔ/lìng），
+全库 6811 字里中招 469 个。`dictionary.txt` 和笔顺图形同属 makemeahanzi、同一个
+缓存目录，改用它之后这些一律按权威表纠正；只有多音字「长」在脚本的
+`PINYIN_OVERRIDE` 里手动定成 cháng（权威表给的是 zhǎng，字表里考的是「长短」）。
 
 ## 为什么选这两家
 
