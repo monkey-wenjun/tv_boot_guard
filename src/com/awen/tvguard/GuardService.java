@@ -758,14 +758,7 @@ public class GuardService extends Service {
     private void forceHoldNotice(final String playerPackage) {
         holdResortRunning = true;
         holdStruggleTicks = 0;
-        Intent home = new Intent(Intent.ACTION_MAIN);
-        home.addCategory(Intent.CATEGORY_HOME);
-        home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            startActivity(home);
-        } catch (Exception e) {
-            Log.w(Config.TAG, "回桌面失败", e);
-        }
+        Desktop.goHome(this);
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {

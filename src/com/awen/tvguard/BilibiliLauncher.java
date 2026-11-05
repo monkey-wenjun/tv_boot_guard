@@ -257,14 +257,7 @@ final class BilibiliLauncher {
     /** 先把桌面叫到前台, 杀掉后台进程, 再重新拉起。 */
     private static void restartProcess(final Context context) {
         Log.i(Config.TAG, "重启哔哩哔哩进程(回桌面 -> 杀后台进程 -> 重新拉起)");
-        Intent home = new Intent(Intent.ACTION_MAIN);
-        home.addCategory(Intent.CATEGORY_HOME);
-        home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            context.startActivity(home);
-        } catch (Exception e) {
-            Log.w(Config.TAG, "回到桌面失败", e);
-        }
+        Desktop.goHome(context);
         MAIN_HANDLER.postDelayed(new Runnable() {
             @Override
             public void run() {

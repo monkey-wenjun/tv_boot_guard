@@ -1,9 +1,7 @@
 package com.awen.tvguard;
 
 import android.app.Activity;
-import android.content.ComponentName;
 import android.content.Context;
-import android.content.Intent;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -322,16 +320,7 @@ public class HabitQuizActivity extends Activity {
     /** 家长入口: 长按 OK 5 秒直接回 VIDAA 桌面(并把问答标记成过了, 免得一直拦) */
     private void openVidaaDesktop() {
         Prefs.setHabitPending(this, false);
-        Intent intent = new Intent(Intent.ACTION_MAIN);
-        intent.addCategory(Intent.CATEGORY_HOME);
-        intent.setComponent(new ComponentName(
-                Config.VIDAA_LAUNCHER_PACKAGE, Config.VIDAA_LAUNCHER_ACTIVITY));
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            startActivity(intent);
-        } catch (Exception e) {
-            Log.w(Config.TAG, "打开 VIDAA 桌面失败", e);
-        }
+        Desktop.goHome(this);
     }
 
     @Override

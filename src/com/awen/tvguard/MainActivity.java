@@ -1,7 +1,6 @@
 package com.awen.tvguard;
 
 import android.app.Activity;
-import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -250,16 +249,7 @@ public class MainActivity extends Activity {
 
     /** 家长入口: 显式拉起 VIDAA 桌面(不是 CATEGORY_HOME 让系统选, 否则又回到看护页)。 */
     private void openVidaaDesktop() {
-        Intent intent = new Intent(Intent.ACTION_MAIN);
-        intent.addCategory(Intent.CATEGORY_HOME);
-        intent.setComponent(new ComponentName(
-                Config.VIDAA_LAUNCHER_PACKAGE, Config.VIDAA_LAUNCHER_ACTIVITY));
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            startActivity(intent);
-        } catch (Exception e) {
-            Log.w(Config.TAG, "打开 VIDAA 桌面失败", e);
-        }
+        Desktop.goHome(this);
     }
 
     @Override
