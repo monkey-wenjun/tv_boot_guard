@@ -32,7 +32,7 @@ import java.util.Calendar;
  * 也就是"回答没有就不允许进入"。
  *
  * 顺序: **先问这三题 → 再进认字页(认字+闯关)** → 才放行看哔哩哔哩。
- * 遥控器: 左右选、OK 确认; 触屏直接点。长按 OK 5 秒是家长入口(回 VIDAA 桌面)。
+ * 遥控器: 左右选、OK 确认; 触屏直接点。长按 OK 5 秒是家长入口(回 CleanYourTV 桌面)。
  */
 public class HabitQuizActivity extends Activity {
 
@@ -317,7 +317,7 @@ public class HabitQuizActivity extends Activity {
         }, 1800L);
     }
 
-    /** 家长入口: 长按 OK 5 秒直接回 VIDAA 桌面(并把问答标记成过了, 免得一直拦) */
+    /** 家长入口: 长按 OK 5 秒直接回 CleanYourTV 桌面(并把问答标记成过了, 免得一直拦) */
     private void openVidaaDesktop() {
         Prefs.setHabitPending(this, false);
         Desktop.goHome(this);

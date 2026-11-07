@@ -213,8 +213,8 @@ public class MainActivity extends Activity {
             int code = event.getKeyCode();
             if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
                     || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
-                // 家长入口: 死死按住确定键 5 秒 -> 放行去 VIDAA 桌面。
-                // 看护现在是默认 HOME, 没有这个口子家长也没法回到系统桌面。
+                // 家长入口: 死死按住确定键 5 秒 -> 放行去 CleanYourTV 桌面。
+                // 看护自己不是 HOME 了, 这个口子仍然保留, 家长不用先解锁。
                 if (event.getAction() == KeyEvent.ACTION_DOWN) {
                     if (okDownAtElapsed == 0L) {
                         okDownAtElapsed = SystemClock.elapsedRealtime();
@@ -247,7 +247,7 @@ public class MainActivity extends Activity {
         return super.dispatchKeyEvent(event);
     }
 
-    /** 家长入口: 显式拉起 VIDAA 桌面(不是 CATEGORY_HOME 让系统选, 否则又回到看护页)。 */
+    /** 家长入口: 显式拉起 CleanYourTV 桌面(不是 CATEGORY_HOME 让系统选, 否则又回到看护页)。 */
     private void openVidaaDesktop() {
         Desktop.goHome(this);
     }

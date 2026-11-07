@@ -26,7 +26,11 @@ final class Config {
     /** 海信系统设置里的息屏 Activity, exported 且不要求权限 */
     static final String ACTION_HISENSE_SCREEN_OFF = "com.hisense.action.SCREEN_SHUTDOWN";
 
-    /** VIDAA 桌面: 看护被设成默认 HOME 之后, 家长从看护页临时回去要用 */
+    /** CleanYourTV 桌面: 机主指定的系统主页(com.gathin.tvhome) */
+    static final String HOME_LAUNCHER_PACKAGE = "com.gathin.tvhome";
+    static final String HOME_LAUNCHER_ACTIVITY = "com.gathin.tvhome.MainActivity";
+
+    /** VIDAA 桌面: CleanYourTV 没装时的兜底 */
     static final String VIDAA_LAUNCHER_PACKAGE = "com.jamdeo.tv.vod";
     static final String VIDAA_LAUNCHER_ACTIVITY = "com.ju.main.launcher.LauncherActivity";
 
