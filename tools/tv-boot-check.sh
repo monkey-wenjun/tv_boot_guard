@@ -8,6 +8,8 @@
 #     starts) —— 冷启动第一屏就停在 VIDAA 桌面, 按主页键也能绕过认字页。
 #     必须每次开机后补回 allow。
 #   - GET_USAGE_STATS 同理一并补, 用它判断哔哩哔哩是否在前台。
+#   - 第三方无障碍服务(自动跳过 B 站启动广告)每次开机也被 ROM 从
+#     enabled_accessibility_services 里清掉, 这里一并追加回来。
 #   - 唤醒启动项 settings_startup_source_custom_pkg_key ROM 会按"遥控器最近
 #     用过的应用"改写, 周期性地写回看护, 防止唤醒首屏变成别的应用。
 #   - 看护进程被杀 / 电视停在系统桌面时, 把看护页拉回前台。
@@ -70,6 +72,8 @@ BILI_PKG="com.xiaodianshi.tv.yst"
 # 大人自己切过去看电脑/直播是正常操作, 巡检不去抢（抢了就是"切过去又被拉回来"）。
 LIVETV_PKG="com.jamdeo.tv.livetv"
 STARTUP_KEY="settings_startup_source_custom_pkg_key"
+# 自动跳过哔哩哔哩启动广告的无障碍服务
+A11Y_SERVICE="$GUARD_PKG/$GUARD_PKG.AdSkipService"
 
 mkdir -p "$STATE_DIR"
 
@@ -126,11 +130,20 @@ heal_grants() {
     local serial="$1"
     tvsh "$serial" '
         op() { appops get '"$GUARD_PKG"' "$1" 2>/dev/null | sed "s/;.*//" | tr -d "\r"; }
-        before="$(op SYSTEM_ALERT_WINDOW)|$(op GET_USAGE_STATS)|$(settings get system '"$STARTUP_KEY"')"
+        en() { settings get secure accessibility_enabled 2>/dev/null | tr -d "\r"; }
+        a11y() { settings get secure enabled_accessibility_services 2>/dev/null | grep -c "'"$A11Y_SERVICE"'"; }
+        before="$(op SYSTEM_ALERT_WINDOW)|$(op GET_USAGE_STATS)|$(settings get system '"$STARTUP_KEY"')|$(en)|$(a11y)"
         appops set '"$GUARD_PKG"' SYSTEM_ALERT_WINDOW allow
         appops set '"$GUARD_PKG"' GET_USAGE_STATS allow
         settings put system '"$STARTUP_KEY"' '"$GUARD_PKG"'
-        after="$(op SYSTEM_ALERT_WINDOW)|$(op GET_USAGE_STATS)|$(settings get system '"$STARTUP_KEY"')"
+        cur="$(settings get secure enabled_accessibility_services 2>/dev/null | tr -d "\r")"
+        case "$cur" in
+            *"'"$A11Y_SERVICE"'"*) ;;
+            ""|"null") settings put secure enabled_accessibility_services "'"$A11Y_SERVICE"'" ;;
+            *) settings put secure enabled_accessibility_services "$cur:'"$A11Y_SERVICE"'" ;;
+        esac
+        settings put secure accessibility_enabled 1
+        after="$(op SYSTEM_ALERT_WINDOW)|$(op GET_USAGE_STATS)|$(settings get system '"$STARTUP_KEY"')|$(en)|$(a11y)"
         if [ "$before" != "$after" ]; then
             printf "授权/启动项已补回: %s -> %s\n" "$before" "$after"
         fi
@@ -220,6 +233,7 @@ show_status() {
         tvsh "$serial" '
             echo "亮灭屏    : $(dumpsys power 2>/dev/null | grep -m1 mWakefulness)"
             echo "授权      : $(appops get '"$GUARD_PKG"' SYSTEM_ALERT_WINDOW 2>/dev/null | sed "s/;.*//")"
+            echo "无障碍    : $(settings get secure enabled_accessibility_services 2>/dev/null | grep -c "'"$A11Y_SERVICE"'")"
             echo "启动项    : $(settings get system '"$STARTUP_KEY"')"
             echo "看护 pid  : $(pidof '"$GUARD_PKG"')"
             echo "前台      : $(dumpsys activity activities 2>/dev/null | grep -m1 mResumedActivity)"

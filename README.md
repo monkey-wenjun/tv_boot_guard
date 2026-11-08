@@ -715,3 +715,7 @@ crontab 备份里就是注释状态）; 本机 `hisense-tv-autopoweroff`（让�
 `com.awen.tvguard/com.awen.tvguard.AdSkipService` 追加进
 `settings get secure enabled_accessibility_services` 并打开 `accessibility_enabled`,
 不会覆盖电视上原有的 7 个系统无障碍服务。
+
+这台 ROM **冷启动时会把第三方无障碍服务从列表里清掉**(和 SYSTEM_ALERT_WINDOW 一样),
+所以 46 上的 `tools/tv-boot-check.sh` 每轮巡检也会把它追加回去; 部署 APK 后如果
+马上重启电视, 等巡检 10 秒左右即可恢复。

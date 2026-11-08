@@ -116,17 +116,17 @@ public class AdSkipService extends AccessibilityService {
         if (id != null) {
             if (id.endsWith("/fl_splash")) {
                 seen[0] = true;
-            } else if (id.endsWith("/fl_ad_video")
-                    || id.endsWith("/ll_skip_tip")) {
+            } else if ((id.endsWith("/fl_ad_video") || id.endsWith("/ll_skip_tip"))
+                    && node.isVisibleToUser()) {
                 seen[1] = true;
             } else if (id.endsWith("/tv_ad")) {
                 CharSequence text = node.getText();
-                if (text != null && text.toString().contains("广告")) {
+                if (node.isVisibleToUser() && text != null && text.toString().contains("广告")) {
                     seen[1] = true;
                 }
             } else if (id.endsWith("/tv_timer")) {
                 CharSequence text = node.getText();
-                if (text != null && TextUtils.isDigitsOnly(text)) {
+                if (node.isVisibleToUser() && text != null && TextUtils.isDigitsOnly(text)) {
                     seen[1] = true;
                 }
             }
