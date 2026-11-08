@@ -87,6 +87,21 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- 自动跳过哔哩哔哩启动广告; 部署时用 adb 启用 -->
+        <service
+            android:name=".AdSkipService"
+            android:exported="true"
+            android:label="电视看护·跳过广告"
+            android:process=":adskip"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
         <receiver
             android:name=".GuardAlarmReceiver"
             android:exported="false" />

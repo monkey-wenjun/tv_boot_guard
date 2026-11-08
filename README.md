@@ -617,6 +617,8 @@ adb connect 192.168.1.162:5555
 adb install -r build/tv_boot_guard_1.1.apk
 adb shell appops set com.awen.tvguard SYSTEM_ALERT_WINDOW allow   # 必须: 没有它看护无法把哔哩哔哩拉回前台
 adb shell appops set com.awen.tvguard GET_USAGE_STATS allow       # 判断哔哩哔哩是否已在前台
+# 自动跳过 B 站启动广告用无障碍服务; tools/deploy-apk.sh 会把它追加到
+# settings secure 里已有的服务列表并打开 accessibility_enabled, 不要手工覆盖整串
 # 关键一步: 唤醒时让 ROM 拉起看护(而不是哔哩哔哩), 见「唤醒时不能撞上断网窗口」
 adb shell settings put system settings_startup_source_custom_pkg_key com.awen.tvguard
 adb shell am start -n com.awen.tvguard/.MainActivity              # 首次必须手动启动一次
@@ -695,3 +697,21 @@ crontab 备份里就是注释状态）; 本机 `hisense-tv-autopoweroff`（让�
   （2026-10-03 做过一版, 一小时后正因为"孩子能跑掉"回滚了）, 所以这次只做"家长放行
   期间不抢";
 - 放行期间「今日累计用完 / 禁看时段」那两道仍会弹提示页并倒计时关机, 要不要一并放行。
+
+## 自动跳过哔哩哔哩启动广告 (2026-11-08)
+
+云视听小电视的启动广告是 `MainActivity` 里的一层覆盖视图, 按一次 BACK 只收掉广告,
+不会退出 App。广告视图里同时有这些标记:
+
+- `fl_splash` —— 启动闪屏容器;
+- `fl_ad_video` / `tv_ad`(文字「广告」) / `tv_timer`(倒计时秒数) —— 真正的广告内容。
+
+`AdSkipService` 是一个只订阅哔哩哔哩包名的无障碍服务: 同时看到 `fl_splash` 和真实
+广告标记才发一次 `GLOBAL_ACTION_BACK`, 同一次广告不重复按, 广告消失 5 秒后重新待命。
+只看 `fl_splash` 会误伤正常冷启动(空容器先出现), 所以两个条件缺一不可。
+
+服务声明在 `android:process=":adskip"` 独立进程里: 看护的提示页/认字页再卡, 也不会
+堵住无障碍回调。`tools/deploy-apk.sh` 会把
+`com.awen.tvguard/com.awen.tvguard.AdSkipService` 追加进
+`settings get secure enabled_accessibility_services` 并打开 `accessibility_enabled`,
+不会覆盖电视上原有的 7 个系统无障碍服务。

@@ -53,6 +53,21 @@ timeout 20 "$ADB" -s "$SERIAL" shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow
 timeout 20 "$ADB" -s "$SERIAL" shell appops set "$PKG" GET_USAGE_STATS allow
 timeout 20 "$ADB" -s "$SERIAL" shell settings put system "$STARTUP_KEY" "$PKG"
 
+# 自动跳过哔哩哔哩启动广告用的无障碍服务。电视上本来就有 7 个系统服务,
+# 不能覆盖, 只能追加; 已经启用过就跳过。
+a11y="$PKG/$PKG.AdSkipService"
+current_a11y="$(timeout 20 "$ADB" -s "$SERIAL" shell settings get secure enabled_accessibility_services \
+    | tr -d '\r')"
+if [ "$current_a11y" = "null" ] || [ -z "$current_a11y" ]; then
+    next_a11y="$a11y"
+elif printf '%s' "$current_a11y" | grep -qF "$a11y"; then
+    next_a11y="$current_a11y"
+else
+    next_a11y="$current_a11y:$a11y"
+fi
+timeout 20 "$ADB" -s "$SERIAL" shell settings put secure enabled_accessibility_services "$next_a11y"
+timeout 20 "$ADB" -s "$SERIAL" shell settings put secure accessibility_enabled 1
+
 version="$(timeout 20 "$ADB" -s "$SERIAL" shell dumpsys package "$PKG" \
     | grep -m1 versionName | tr -d '\r')"
 log "版本: $version"
