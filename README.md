@@ -1,6 +1,19 @@
 # 电视看护 (tv_boot_guard)
 
-海信 VIDAA 电视 (Android 11, MT9653) 上的开机看护应用:
+给家里电视装的一道"门卫"：开机先答题、认字、闯关，通过之后才放行看动画；
+看多久、什么时候能看，都由家长在手机上定。海信 VIDAA (Android 11, MT9653) 上实测可用。
+
+> 仓库里的孩子名字是占位符（默认「小宇」）。真名在手机 / 云端配置里填，不进代码，
+> 截图里的名字也是后期处理的。
+
+| 认字页（手机拍电视） | 状态页（手机拍电视） |
+|---|---|
+| ![认字页](docs/screenshots/phone/study.jpg) | ![状态页](docs/screenshots/phone/status.jpg) |
+
+更多界面（720p 模拟器实拍）：`docs/screenshots/2026-12/` —— 开机问答、认字页、
+认字闯关（答对/答错）、通关、家长解锁（数学题/密码）。
+
+主要功能:
 
 1. **开机/唤醒自启哔哩哔哩** —— 冷启动走开机广播, 从待机唤醒走服务自身的状态检测,
    两条路都会把 `com.xiaodianshi.tv.yst` 拉到前台并重试到成功。
@@ -86,8 +99,8 @@
 - **尺寸**：设计稿里的 px 数值 / 2 就是这里的 dp/sp（`Theme.dip` / `Theme.sp`），
   720p 和 1080p 电视上比例一致。
 - 界面上的字、按钮逻辑、锁键、计时都没动，只换了画法和排版。
-- 截图：`docs/screenshots/2026-12/`（720p AVD 上实拍：habit / habit-locked / study /
-  quiz / quiz-right / pass / notice / unlock-math / unlock-password / status）。
+- 截图：`docs/screenshots/phone/`（手机拍电视）+ `docs/screenshots/2026-12/`
+  （720p AVD 实拍：habit / study / quiz / quiz-right / pass / unlock-math / unlock-password）。
 
 ## 认字页 (每天一个字)
 
@@ -786,3 +799,8 @@ crontab 备份里就是注释状态）; 本机 `hisense-tv-autopoweroff`（让�
 这台 ROM **冷启动时会把第三方无障碍服务从列表里清掉**(和 SYSTEM_ALERT_WINDOW 一样),
 所以 199 上的 `tools/tv-boot-check.sh` 每轮巡检也会把它追加回去; 部署 APK 后如果
 马上重启电视, 等巡检 10 秒左右即可恢复。
+
+## 许可
+
+MIT，见 [LICENSE](LICENSE)。这是给自家电视写的工具，按现状提供；
+换一台电视 / 换一个 ROM 时，关机、拉起、锁键这些都得重新验证（见上面各节踩过的坑）。

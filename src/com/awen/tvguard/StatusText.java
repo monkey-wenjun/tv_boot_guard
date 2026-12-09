@@ -13,7 +13,7 @@ final class StatusText {
 
     static Map<String, String> build(Context context) {
         Map<String, String> map = new LinkedHashMap<>();
-        map.put("name", Config.WATCHER_NAME);
+        map.put("name", Prefs.childName(context));
         map.put("session", String.valueOf(Prefs.limitMinutes(context)));
         map.put("daily", String.valueOf(DailyUsage.limitMinutes(context)));
         map.put("cooldown", String.valueOf(Prefs.cooldownMinutes(context)));

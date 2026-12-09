@@ -540,8 +540,8 @@ public class HabitQuizActivity extends Activity {
 
     // ── 小工具 ────────────────────────────────────────────────────
 
-    private static String childName() {
-        String name = Config.WATCHER_NAME == null ? "" : Config.WATCHER_NAME.trim();
+    private String childName() {
+        String name = Prefs.childName(this).trim();
         return name.isEmpty() ? "小朋友" : name;
     }
 

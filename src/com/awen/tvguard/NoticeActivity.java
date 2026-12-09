@@ -645,7 +645,7 @@ public class NoticeActivity extends Activity {
 
         long remaining = DailyUsage.remainingMs(this);
         String footText = String.format(Locale.getDefault(), "%s 今天还可以看 %s",
-                Config.WATCHER_NAME,
+                Prefs.childName(this),
                 remaining < 0 ? "不限" : Formats.duration(remaining));
         TextView foot = Ui.text(this, footText + "  ·  每天 0 点重置  ·  按「确定」也能解锁",
                 11.5f, Theme.DIM, Gravity.CENTER);

@@ -19,6 +19,10 @@ final class ConfigApply {
     static boolean apply(Context context, Map<String, String> params) {
         boolean sessionChanged = false;
 
+        String name = params.get("name");
+        if (name != null) {
+            Prefs.setChildName(context, name);
+        }
         Integer session = parseInt(params.get("session"));
         if (session != null) {
             int value = clamp(session, 1, 600);

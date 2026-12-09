@@ -115,8 +115,13 @@ final class Config {
     static final int DEFAULT_NIGHT_START_MINUTES = 20 * 60;
     static final int DEFAULT_NIGHT_END_MINUTES = 24 * 60;
 
-    /** 屏幕提醒里显示的名字 */
-    static final String WATCHER_NAME = "小宇";
+    /**
+     * 屏幕提醒里默认叫的名字。真名不进仓库：家长在手机/云端配置里填自己的，
+     * 没填就显示这个中性默认值（见 Prefs.childName）。
+     */
+    static final String DEFAULT_WATCHER_NAME = "小宇";
+    /** 老名字，留着只是兼容旧代码里的引用 */
+    static final String WATCHER_NAME = DEFAULT_WATCHER_NAME;
 
     /** 手机 App 通过局域网改设置的端口 */
     static final int REMOTE_PORT = 8799;

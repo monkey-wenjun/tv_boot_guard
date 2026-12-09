@@ -76,9 +76,9 @@ public class MainActivity extends Activity {
     private String strokePrompt = "";
     /** 造句之后那句过渡：「接下来跟我一起学习下X字的笔画」 */
     private String strokeIntroPrompt = "";
-    /** 称呼：孩子的名字 + 小朋友（Config.WATCHER_NAME），没配名字就只有"小朋友" */
-    private static String who() {
-        String name = Config.WATCHER_NAME == null ? "" : Config.WATCHER_NAME.trim();
+    /** 称呼：孩子的名字 + 小朋友（家长可配，默认"小宇"） */
+    private String who() {
+        String name = Prefs.childName(this).trim();
         return name.isEmpty() ? "小朋友" : name + "小朋友";
     }
 
@@ -1523,7 +1523,7 @@ public class MainActivity extends Activity {
                 ? "今天不限时"
                 : "今天还可以看 " + Formats.duration(remaining);
         String headline = String.format(Locale.getDefault(), "%s %s",
-                Config.WATCHER_NAME, remainingText);
+                Prefs.childName(this), remainingText);
         reminderView.setText(headline);
         reminderView.setTextColor(remainingColor(remaining));
 

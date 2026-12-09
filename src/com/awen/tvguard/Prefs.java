@@ -295,6 +295,19 @@ final class Prefs {
     }
 
     /** 云端配置服务的地址(空 = 不用云端) */
+    /** 孩子怎么称呼：家长在配置里填的优先，没填用 {@link Config#DEFAULT_WATCHER_NAME} */
+    static String childName(Context context) {
+        String name = prefs(context).getString("child_name", "");
+        if (name == null || name.trim().isEmpty()) {
+            return Config.DEFAULT_WATCHER_NAME;
+        }
+        return name.trim();
+    }
+
+    static void setChildName(Context context, String name) {
+        prefs(context).edit().putString("child_name", name == null ? "" : name.trim()).apply();
+    }
+
     static String cloudUrl(Context context) {
         return prefs(context).getString(Config.KEY_CLOUD_URL, "");
     }
