@@ -128,6 +128,10 @@ final class Config {
      * 没有图的字直接 404，认字页就不显示那块 —— 不挡认字流程。
      */
     static final String PICTURE_BASE = "https://file.awen.me/tvguard/pictures/";
+    /**
+     * 配图版本：换图时改这里，电视的本地缓存键跟着变，不用清应用数据。
+     */
+    static final String PICTURE_VERSION = "v2";
 
     /** 手机 App 通过局域网改设置的端口 */
     static final int REMOTE_PORT = 8799;

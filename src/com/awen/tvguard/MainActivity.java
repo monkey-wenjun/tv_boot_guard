@@ -932,10 +932,12 @@ public class MainActivity extends Activity {
         if (!dir.exists() && !dir.mkdirs()) {
             return null;
         }
-        File file = new File(dir, code + ".jpg");
+        String name = code + "-" + Config.PICTURE_VERSION + ".jpg";
+        File file = new File(dir, name);
         if (file.length() == 0) {
             try {
-                URL url = new URL(Config.PICTURE_BASE + code + ".jpg");
+                URL url = new URL(Config.PICTURE_BASE + code + ".jpg?v="
+                        + Config.PICTURE_VERSION);
                 HttpURLConnection connection = (HttpURLConnection) url.openConnection();
                 connection.setConnectTimeout(6000);
                 connection.setReadTimeout(8000);
