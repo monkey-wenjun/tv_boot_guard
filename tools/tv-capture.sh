@@ -11,7 +11,7 @@
 #   tv-capture.sh status      # 看抓到了哪些场次
 #   tv-capture.sh once        # 前台跑一场(手动测试用, 电视下线或到时退出)
 #
-# 46 上的部署(和 tv-auto-off / tv-boot-check 一样的路子):
+# 199 上的部署(和 tv-auto-off / tv-boot-check 一样的路子):
 #   ~/tv-capture/tv-capture.sh + tv-common.sh
 #   * * * * * /home/wenjun/tv-capture/tv-capture.sh keepalive >/dev/null 2>&1
 #

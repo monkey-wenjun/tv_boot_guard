@@ -48,7 +48,7 @@ for try in 1 2 3; do
 done
 [ "$installed" = 1 ] || { log "三次都没装上, 放弃: $APK"; exit 1; }
 
-# 这三条 install -r 都会重置, 必须补回(46 上的巡检守护也会补, 这里立刻补一次)
+# 这三条 install -r 都会重置, 必须补回(199 上的巡检守护也会补, 这里立刻补一次)
 timeout 20 "$ADB" -s "$SERIAL" shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow
 timeout 20 "$ADB" -s "$SERIAL" shell appops set "$PKG" GET_USAGE_STATS allow
 timeout 20 "$ADB" -s "$SERIAL" shell settings put system "$STARTUP_KEY" "$PKG"

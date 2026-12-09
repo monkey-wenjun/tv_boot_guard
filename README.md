@@ -210,7 +210,7 @@ HOME 是系统级按键, 应用只能吞掉自己界面里的按键 (认字页�
    `Abort background activity starts` 立刻消失, 按主页键 12 秒内就被抓回哔哩哔哩;
    而在它被复位成 `ignore` 的状态下同一个动作只会打印一条 Abort 日志、什么也不发生。
    ROM 会在开机/重装后把它退回 `ignore`, 所以这条要跟第 1 条的开机白名单一起,
-   在每次开机后重新授予 —— 靠 46 上的巡检守护周期补
+   在每次开机后重新授予 —— 靠 199 上的巡检守护周期补
    (见下节「巡检看门狗」), 长期做法是 root 后用 Magisk `service.sh`
   开机执行一次 `appops set ...`。
 
@@ -229,26 +229,26 @@ HOME 是系统级按键, 应用只能吞掉自己界面里的按键 (认字页�
    计时的起点和心跳都写进 SharedPreferences, 服务重启后用心跳判断是"接着计"
    还是"被待机打断, 从头计"。
 
-6. **冷启动(完全断电后再开机)的第一屏要靠 46 上的巡检守护补授权。**
+6. **冷启动(完全断电后再开机)的第一屏要靠 199 上的巡检守护补授权。**
    待机唤醒走的是 ROM 自己的「唤醒首屏」设置(`settings_startup_source_custom_pkg_key`),
    实测会把看护页拉起来; 但冷启动时看护自己发起的 `startActivity` 会被系统
    静默丢掉 —— 日志里只有一条
    `Background activity start ... isBgStartWhitelisted: false`, 电视停在 VIDAA 桌面
    (2026-09-15 08:00 又实测了一次)。根子是 `SYSTEM_ALERT_WINDOW` 被 ROM 复位成
    `ignore`, 而它是"后台能拉起界面"的唯一豁免。看护在开机后 23~50 秒开始顶页面
-   (`BOOT_PAGE_WATCH_MS` = 180 秒窗口), 46 上的巡检守护每 10 秒补一次授权
+   (`BOOT_PAGE_WATCH_MS` = 180 秒窗口), 199 上的巡检守护每 10 秒补一次授权
    (见下节), adb 一上线十几秒内就把 allow 补回来, 看护那次重试落在窗口里 ——
-   所以冷启动能不能自动进看护页, **取决于 46 上的巡检守护在不在跑**。
+   所以冷启动能不能自动进看护页, **取决于 199 上的巡检守护在不在跑**。
    2026-11-08 起不再把看护登记成 HOME: 探针版加过 HOME 过滤器, 结果和
    CleanYourTV (`com.gathin.tvhome`) 抢桌面, 开机弹「把看护助手设为主页」,
    选错还会落到 VIDAA 自带的语音搜索首页。现在看护只保留 LAUNCHER, 系统主页
-   固定给 CleanYourTV; 冷启动仍由上面的持久化任务和 46 巡检补顶。
+   固定给 CleanYourTV; 冷启动仍由上面的持久化任务和 199 巡检补顶。
 
 ## 巡检看门狗 (无 root 的授权自愈)
 
 上面第 2/3/6 条的根子都是"ROM 开机时复位授权": 复位之后冷启动第一屏进不来、
 按主页键抓回失效, 孩子就能绕过认字页。靠人记得每次开机补 `appops` 不现实,
-所以 46 上常驻一个巡检守护 —— **cron 那一行只负责保活, 真正干活的是
+所以 199 上常驻一个巡检守护 —— **cron 那一行只负责保活, 真正干活的是
 `daemon` 循环**(每 10 秒一轮):
 
 ```
@@ -272,8 +272,8 @@ HOME 是系统级按键, 应用只能吞掉自己界面里的按键 (认字页�
 `keepalive-grant` —— 抢画面那半句去掉, 补授权这半句留着。
 
 日志只记"真的动了手"的行(同一条消息 5 分钟内不重复, 否则一轮一条会把日志刷爆),
-在 46 的 `~/tv-boot-check/run.log`; 排查用
-`ssh 46 '~/tv-boot-check/tv-boot-check.sh status'`(守护在不在 + 电视当前授权/
+在 199 的 `~/tv-boot-check/run.log`; 排查用
+`ssh 199 '~/tv-boot-check/tv-boot-check.sh status'`(守护在不在 + 电视当前授权/
 启动项/前台)。
 
 ### 为什么改成常驻守护 (2026-09-15)
@@ -287,8 +287,8 @@ HOME 是系统级按键, 应用只能吞掉自己界面里的按键 (认字页�
 
 ### 暂停它的代价 (2026-09-15 早上踩到)
 
-2026-09-14 21:17 为了在电视上连着调试, 把 46 上这两条 cron 一起注释掉了
-(`# [PAUSED 20260914-211745] ...`, 备份在 46 的
+2026-09-14 21:17 为了在电视上连着调试, 把 199 上这两条 cron 一起注释掉了
+(`# [PAUSED 20260914-211745] ...`, 备份在 199 的
 `~/crontab-backups/crontab.20260914-211745.bak`)。第二天早上开机, 电视就停在
 VIDAA 桌面: 授权一直是 `ignore`, 看护在 180 秒窗口里 30 多次"把看护页顶到
 前台"全被系统拦掉 (`isBgStartWhitelisted: false`), 直到人按待机再唤醒、走
@@ -298,12 +298,12 @@ ROM 的唤醒首屏才把看护页拉起来。**暂停这两条 = 冷启动必�
 ### 这个看门狗踩过的两个坑 (2026-09-13)
 
 1. **cron 的 PATH 里没有 adb, 脚本会静默空跑。** cron 给的 PATH 只有
-   `/usr/bin:/bin`, 而 46 上的 adb 在 `/home/wenjun/bin/adb` —— `tv_common.sh`
+   `/usr/bin:/bin`, 而 199 上的 adb 在 `/home/wenjun/bin/adb` —— `tv_common.sh`
    里的 `tv_serial()` 直接 `command not found` 拿到空串, 脚本 `exit 0`,
    `run.log` 一直是空的、`SYSTEM_ALERT_WINDOW` 也没补回来, 表现就是
    "开机后按主页键又能绕过认字页"。修法在 `tools/tv-common.sh` 开头把
    `$HOME/bin`、`platform-tools` 等补进 PATH(脚本自己带, 不依赖 crontab 环境)。
-   自查: `ssh 46 'ls -l ~/tv-boot-check/run.log'` 应该能看到"补授权/拉页面"以外的
+   自查: `ssh 199 'ls -l ~/tv-boot-check/run.log'` 应该能看到"补授权/拉页面"以外的
    实际动作日志, 或者手动跑一次看 `appops get ... SYSTEM_ALERT_WINDOW` 是不是 allow。
 2. **`am start-foreground-service` 起不来 GuardService。** 它是
    `android:exported="false"`, shell(uid 2000)去起会被拒:
@@ -312,11 +312,11 @@ ROM 的唤醒首屏才把看护页拉起来。**暂停这两条 = 冷启动必�
    com.awen.tvguard 2001` 就能把服务叫回来, 而且不碰屏幕(小孩正看着的时候
    别抢画面)。
 
-## 开机/唤醒自动抓包 (tv-capture, 挂在 46)
+## 开机/唤醒自动抓包 (tv-capture, 挂在 199)
 
 "开机后哔哩哔哩很卡 / 停在加载失败页"这类问题只在唤醒那一刻出现, 等人肉连上去
 看的时候, 那一刻的日志早被 ROM 那几条每秒刷屏的日志(SPDIF 报错、MQTT 重连、
-看门狗心跳)挤掉了。所以 46 上常驻一个抓包脚本: 电视的 adb 一上线就开抓、下线
+看门狗心跳)挤掉了。所以 199 上常驻一个抓包脚本: 电视的 adb 一上线就开抓、下线
 收工, 每个"场次"一个目录, 只保留最近 10 场。
 
 ```
@@ -340,9 +340,9 @@ ROM 的唤醒首屏才把看护页拉起来。**暂停这两条 = 冷启动必�
 单场日志超过 16MB 自动分段。局限: 它只能在 **adb 连得上之后** 才开始抓, 唤醒最初
 那几秒(网卡还没恢复时)的 ROM 日志只能靠 logcat 缓冲区里残留的那点。
 
-## 服务端兜底: 46 上的自动关机 (tv-auto-off)
+## 服务端兜底: 199 上的自动关机 (tv-auto-off)
 
-看护 app 自己被卸掉/进程被杀的时候, 电视上就没人管了。所以 46 上还有一份
+看护 app 自己被卸掉/进程被杀的时候, 电视上就没人管了。所以 199 上还有一份
 **纯服务端**的兜底, 每 30 秒轮询一次电视(脚本每分钟跑一次), 由 cron 拉起:
 
 ```
@@ -356,7 +356,7 @@ ROM 的唤醒首屏才把看护页拉起来。**暂停这两条 = 冷启动必�
   新的一天第一次记账时, 会先读看护 app 在 `:8799/status` 上报的 `used_ms` 当起点,
   这样两边不会各算各的;
 - 和看门狗一样走 `~/bin/adb`(脚本里写死), cron 的 PATH 里没有 adb 也不影响;
-- 仓库里这份是 `tools/tv-auto-off.sh`, 部署位置 `46:~/tv-auto-off/tv_auto_off.sh`
+- 仓库里这份是 `tools/tv-auto-off.sh`, 部署位置 `199:~/tv-auto-off/tv_auto_off.sh`
   (state/ 与日志留在那边)。查看: `~/tv-auto-off/tv_auto_off.sh status`;
   试跑不关机: `TV_DRY_RUN=1 ./tv_auto_off.sh run`; 立刻关: `./tv_auto_off.sh off-now`。
 
@@ -481,15 +481,15 @@ BootAd: play MovieAnimation: /system/media/default_bootanimation.zip
 
 ## 改时间只能在手机上 (电视端只看不改)
 
-### 云端配置服务(已部署在 192.168.1.46:8790)
+### 云端配置服务(已部署在 192.168.1.199:8790)
 
 手机写配置 → 内网服务器 `tvguard-server` → 电视每分钟来拉一次。全部在内网,
 不经过公网。
 
 | 位置 | 内容 |
 |------|------|
-| 服务器 | `192.168.1.46:8790`（systemd 单元 `tvguard`，二进制 `/opt/tvguard/tvguard-server`） |
-| 对外地址 | `https://tvguard.awen.me`（DNS 指向 192.168.1.46；.46 上的 nginx 用现有 `*.awen.me` 通配证书终结 TLS, 再转发到 127.0.0.1:8790） |
+| 服务器 | `192.168.1.199:8790`（systemd 单元 `tvguard`，二进制 `/opt/tvguard/tvguard-server`） |
+| 对外地址 | `https://tvguard.awen.me`（DNS 指向 192.168.1.199；.199 上的 nginx 用现有 `*.awen.me` 通配证书终结 TLS, 再转发到 127.0.0.1:8790） |
 | 口令 | 服务器 `/etc/tvguard.env`（600）：`TVGUARD_ADMIN_TOKEN`(手机用) / `TVGUARD_DEVICE_TOKEN`(电视用) |
 | 本机副本 | `~/.config/tvguard/cloud.env`（600，机主自己看） |
 | 数据 | `/var/lib/tvguard/data.json`（配置 + 电视上报的状态） |
@@ -498,8 +498,13 @@ BootAd: play MovieAnimation: /system/media/default_bootanimation.zip
 
 ```bash
 cd server && ./build.sh linux/amd64      # 交叉编译单文件静态二进制
-./deploy-remote.sh                        # 有域名/证书时用这个
-# 内网 IP 直接装: TVGUARD_SERVER=46 TVGUARD_DOMAIN=192.168.1.46 TVGUARD_LISTEN_PORT=8790 ./deploy-remote.sh
+# 家里这台（199，端口 8790，带豆包语音凭据）：
+TVGUARD_KEEP_TOKENS=1 ./deploy-with-env.sh   # KEEP_TOKENS 不要省，否则 token 会换掉、电视要重新配
+# 服务器上 sudo 要密码，脚本会停下来等你在终端里输
+
+# 只换二进制、不碰 token/凭据（改一行后台文案时用这条就够）：
+scp server/tvguard-server 199:/tmp/ && \
+  ssh 199 'sudo install -m 755 /tmp/tvguard-server /opt/tvguard/tvguard-server && sudo systemctl restart tvguard'
 ```
 
 接口（`?format=text` 给两端 App 用，默认 JSON）：
@@ -522,20 +527,17 @@ GET  /healthz          存活探测          GET  /                管理后台�
 两端 App 一律把令牌放 `X-TvGuard-Token` 头里(不放 URL)；tvguard 站点还额外
 `access_log off`，避免前置代理把 query 里的令牌写进访问日志。
 
-### 免交互 ssh/scp（这台机器上新增的工具）
+### ssh 到 199
 
-`.`46` 是"publickey + 一次性验证码"双因子，且码是一次性的 —— 手打/脚本都不方便，
-所以做了两个小工具（口令与 TOTP 由密码库注入，脚本本身不含密钥）：
+199（`linux-199`，家里的 Fedora 主机）现在**只用公钥**，不用 TOTP：
 
 ```bash
-ov-ssh 46 'hostname'                     # 自动完成双因子认证
-ov-scp 文件 46:/tmp/                      # scp 同样免交互
-OV_FEED_SUDO=1 ov-ssh 46 'sudo -S -p "" systemctl status tvguard'   # 连远端 sudo 一起
+ssh 199 'hostname'                     # ~/.ssh/config 里配了端口 65422 + id_ed25519_win200
+scp 文件 199:/tmp/                      # 同上
+ssh 199 'sudo -n systemctl status tvguard'   # sudo 仍要密码：交互执行，或让机主自己敲
 ```
 
-实现见 `~/.config/secret-guard/ov-askpass.sh` + `ov-ssh-common.sh`（`~/.local/bin/ov-ssh`）。
-注意 TOTP 码一次性：同一个 30 秒窗口里连续认证会被服务器拒绝，脚本会等下一个窗口
-自动重试一次；连接复用由 `ControlMaster` 提供。
+（`ov-ssh` / `ov-scp` 那套 TOTP 工具只剩 aliyun 还在用，199 不需要。）
 
 电视上的界面**一个可点的控件都没有**, 只显示:
 
@@ -570,6 +572,8 @@ curl "http://<电视>:8799/status?token=awen-tv-guard" | grep -E 'cloud|voice'
   ```bash
   tools/tv-cloud.sh                 # 默认 192.168.1.128:5555（无线 adb）
   tools/tv-cloud.sh 192.168.1.162   # 换局域网地址
+  # 写进电视的是 http://192.168.1.199:8790（局域网直连，不依赖 DNS/证书）
+  # 想走域名: TVGUARD_CLOUD_URL=https://tvguard.awen.me tools/tv-cloud.sh
   ```
 
   写完等一分钟，电视会自己拉配置，`voice` 变「正常」。
@@ -730,7 +734,7 @@ Wi-Fi `bc:5c:17:06:55:5c` 拿 192.168.1.168, 连的时候注意是哪个。
 
 ## 2026-10-10: 临时撤掉看护; 修「切信号源被拉回」
 
-机主要求（原话）: "电视的 adb 退出下程序 46 的自动关机也先去了"、
+机主要求（原话）: "电视的 adb 退出下程序 199 的自动关机也先去了"、
 "设置下切信号源不要在拉起来了"。当时电视停在信号源(HDMI,
 `com.jamdeo.tv.livetv/LiveTvActivity`)上, 一切过去就被看护页/认字页顶回来。
 
@@ -738,12 +742,12 @@ Wi-Fi `bc:5c:17:06:55:5c` 拿 192.168.1.168, 连的时候注意是哪个。
 
 | 位置 | 现在 | 恢复 |
 |---|---|---|
-| 46 cron 保活 | 2026-10-29 恢复，换成 `keepalive-grant`（只补授权、不抢画面）；改前的 crontab 备份在 `46:~/crontab-backups/crontab.20261029-100135.before-grant.bak` | 要它继续抢画面: 把 `keepalive-grant` 改回 `keepalive`; 要全关: 注释掉那一行 |
-| 46 巡检守护 | 在跑（grant-only，pid 见 `~/tv-boot-check/state/pid`） | `kill $(cat ~/tv-boot-check/state/pid)`（记得连 cron 一起关，否则一分钟内被 keepalive 拉回） |
+| 199 cron 保活 | 2026-10-29 恢复，换成 `keepalive-grant`（只补授权、不抢画面）；改前的 crontab 备份在 `199:~/crontab-backups/crontab.20261029-100135.before-grant.bak` | 要它继续抢画面: 把 `keepalive-grant` 改回 `keepalive`; 要全关: 注释掉那一行 |
+| 199 巡检守护 | 在跑（grant-only，pid 见 `~/tv-boot-check/state/pid`） | `kill $(cat ~/tv-boot-check/state/pid)`（记得连 cron 一起关，否则一分钟内被 keepalive 拉回） |
 | 电视看护进程 | `am force-stop com.awen.tvguard` | `am start -n com.awen.tvguard/.MainActivity` |
 | 电视唤醒首屏 | `settings_startup_source_custom_pkg_key` = `com.jamdeo.tv.vod`（原来是 `com.awen.tvguard`） | 改回 `com.awen.tvguard` |
 
-没动的两只（本来就是关的）: 46 上 `tv-auto-off` 那条 cron 早就注释着（10-03 的
+没动的两只（本来就是关的）: 199 上 `tv-auto-off` 那条 cron 早就注释着（10-03 的
 crontab 备份里就是注释状态）; 本机 `hisense-tv-autopoweroff`（让人以为「电视自己会
 待机」的那只）自 2026-09-12 起就是 disabled。
 
@@ -780,5 +784,5 @@ crontab 备份里就是注释状态）; 本机 `hisense-tv-autopoweroff`（让�
 不会覆盖电视上原有的 7 个系统无障碍服务。
 
 这台 ROM **冷启动时会把第三方无障碍服务从列表里清掉**(和 SYSTEM_ALERT_WINDOW 一样),
-所以 46 上的 `tools/tv-boot-check.sh` 每轮巡检也会把它追加回去; 部署 APK 后如果
+所以 199 上的 `tools/tv-boot-check.sh` 每轮巡检也会把它追加回去; 部署 APK 后如果
 马上重启电视, 等巡检 10 秒左右即可恢复。

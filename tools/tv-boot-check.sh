@@ -21,7 +21,7 @@
 #   tv-boot-check.sh status           # 看守护在不在 + 电视当前状态 + 最近日志
 #   tv-boot-check.sh once             # 前台跑一轮(手动排查用)
 #
-# 46 上的部署(cron 里只留 keepalive 这一条):
+# 199 上的部署(cron 里只留 keepalive 这一条):
 #
 #   * * * * * /home/wenjun/tv-boot-check/tv-boot-check.sh keepalive-grant >/dev/null 2>&1
 #

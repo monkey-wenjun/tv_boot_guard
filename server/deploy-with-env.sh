@@ -3,7 +3,7 @@
 #
 # 和 deploy-remote.sh 的区别：这个会顺手把凭据配好，而且**不打印任何密钥**。
 #
-#   ./deploy-with-env.sh                 # 部署到 46（TVGUARD_SERVER=46），重新生成主 env（token 会换）
+#   ./deploy-with-env.sh                 # 部署到 199（TVGUARD_SERVER=199），重新生成主 env（token 会换）
 #   TVGUARD_KEEP_TOKENS=1 ./deploy-with-env.sh   # 只换二进制 + 追加凭据，不动现有 token
 #
 # 凭据从哪来（都不用你贴进对话）：
@@ -16,8 +16,8 @@
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SERVER="${TVGUARD_SERVER:-46}"
-SSH_PORT="${TVGUARD_SSH_PORT:-22}"
+SERVER="${TVGUARD_SERVER:-199}"
+SSH_PORT="${TVGUARD_SSH_PORT:-65422}"   # 199 的 sshd 在 65422（见 ~/.ssh/config）
 REMOTE_DIR="${TVGUARD_REMOTE_DIR:-/opt/tvguard}"
 LISTEN_PORT="${TVGUARD_LISTEN_PORT:-8790}"
 

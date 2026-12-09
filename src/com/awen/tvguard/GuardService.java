@@ -721,7 +721,7 @@ public class GuardService extends Service {
         }
         String foreground = ForegroundApp.currentPackage(this);
         // 前台读不到(GET_USAGE_STATS 没授权)时不要瞎顶: 那种情况下一直顶会变成每 5 秒
-        // 一次 startActivity。真跑掉了也有 46 上的巡检守护兜底拉回看护页。
+        // 一次 startActivity。真跑掉了也有 199 上的巡检守护兜底拉回看护页。
         if (foreground != null && !foreground.isEmpty()
                 && !Config.PACKAGE_NAME.equals(foreground)) {
             holdStruggleTicks = foreground.equals(holdStrugglePackage)

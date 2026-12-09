@@ -3,7 +3,7 @@
 #
 #   tools/tv-cloud.sh                      # 默认电视 192.168.1.128（adb 无线调试口）
 #   tools/tv-cloud.sh 192.168.1.162        # 指定电视的局域网地址
-#   TVGUARD_CLOUD_URL=https://tvguard.awen.me tools/tv-cloud.sh
+#   TVGUARD_CLOUD_URL=https://tvguard.awen.me tools/tv-cloud.sh   # 想走域名时
 #
 # 口令从 ~/.config/secrets/tvguard-admin-token.txt 读（600），只经 curl 的配置文件从
 # stdin 传进去：不进 argv、不进 URL 日志、不打印。手机 App 里那个「家长口令」就是它。
@@ -11,7 +11,7 @@ set -euo pipefail
 
 TV="${1:-192.168.1.128}"
 PORT="${TVGUARD_REMOTE_PORT:-8799}"
-CLOUD="${TVGUARD_CLOUD_URL:-https://tvguard.awen.me}"
+CLOUD="${TVGUARD_CLOUD_URL:-http://192.168.1.199:8790}"   # 默认走局域网直连；要域名就 TVGUARD_CLOUD_URL=https://tvguard.awen.me
 TOKEN_FILE="${TVGUARD_TOKEN_FILE:-$HOME/.config/secrets/tvguard-admin-token.txt}"
 LOCAL_TOKEN="awen-tv-guard"   # 电视局域网接口自己的口令，不是机密
 
