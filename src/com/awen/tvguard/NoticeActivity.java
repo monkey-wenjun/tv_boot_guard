@@ -17,14 +17,16 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.GridLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.Locale;
 import java.util.Random;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 到点提示页 —— 标题 + 原因 + 关机倒计时 + 今日剩余, 外加一条家长解锁的路。
@@ -39,6 +41,9 @@ import java.util.Random;
  * 锁键跟看护页一致: 只放行电源键和"打开解锁面板/面板里导航"要用的键, 其余吞掉
  * (不然孩子能按电视自己的设置键在提示页上翻出别的界面)。面板开着时关机倒计时会在
  * 服务里暂停(最多停 5 分钟), 免得家长输到一半电视关了。
+ *
+ * 版面: 2026-12 按 design/index.html 重做 —— 月亮 + 大字标题 + 大倒计时(等宽数字) +
+ * 次要位置的家长解锁 + 两步式解锁面板。
  */
 public class NoticeActivity extends Activity {
     private static final String EXTRA_TEXT = "text";
@@ -51,6 +56,8 @@ public class NoticeActivity extends Activity {
     private static volatile long unlockPanelOpenedAt = 0L;
 
     private static final Random RANDOM = new Random();
+    private static final Pattern COUNTDOWN =
+            Pattern.compile("(\\d+)\\s*分\\s*(\\d+)\\s*秒");
 
     /** 当前这一页 */
     private static NoticeActivity current;
@@ -59,13 +66,17 @@ public class NoticeActivity extends Activity {
 
     private View blockSection;
     private View unlockSection;
-    private TextView bodyView;
-    private TextView countdownView;
+    private TextView titleView;
+    private TextView reasonView;
+    private TextView countdownNumView;
+    private TextView countdownSideView;
+    private TextView countdownHintView;
     /** 家长解锁入口: 电视上遥控器按确定也行, 手机上直接点这个按钮(手机没有确定键) */
     private View unlockButton;
     private TextView questionView;
     private TextView inputView;
     private TextView messageView;
+    private TextView stepTagView;
     /** 屏幕键盘: 焦点落在它上面时, 遥控器【确定】归按钮自己处理(见 dispatchKeyEvent) */
     private GridLayout keypad;
     /** 「家长解锁」按钮的两张软糖底: 遥控器上没有鼠标, 焦点必须看得出来 */
@@ -130,16 +141,60 @@ public class NoticeActivity extends Activity {
     }
 
     private void applyIntent(Intent intent) {
-        bodyView.setText(extract(intent, EXTRA_TEXT));
-        String countdown = extract(intent, EXTRA_COUNTDOWN);
-        countdownView.setText(countdown);
-        countdownView.setVisibility(countdown.isEmpty() ? View.GONE : View.VISIBLE);
+        setNotice(extract(intent, EXTRA_TEXT));
+        setCountdown(extract(intent, EXTRA_COUNTDOWN));
         boolean unlock = intent != null && intent.getBooleanExtra(EXTRA_UNLOCK, false);
         if (unlock != unlockOffered) {
             unlockOffered = unlock;
             closePanel();
         }
         unlockButton.setVisibility(unlockOffered && stage == 0 ? View.VISIBLE : View.GONE);
+    }
+
+    /**
+     * 正文拆成两段：第一行是标题（该睡觉啦 / 休息一下），剩下的都是原因。
+     * 服务端给的文本本来就是这么写的（见 GuardService.buildNotice）。
+     */
+    private void setNotice(String text) {
+        String body = text == null ? "" : text.replace("\r", "");
+        int cut = body.indexOf('\n');
+        String title = cut < 0 ? body : body.substring(0, cut);
+        String reason = cut < 0 ? "" : body.substring(cut + 1).trim();
+        titleView.setText(title.isEmpty() ? "电视看护" : title);
+        reasonView.setText(reason);
+        reasonView.setVisibility(reason.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    /**
+     * 倒计时拆成「04:37」+「后自动关机」。
+     * 服务端现在传的是 "4分37秒 后关机"；"正在关机…" 这种没有数字的原样显示。
+     */
+    private void setCountdown(String text) {
+        String value = text == null ? "" : text.trim();
+        if (value.isEmpty()) {
+            countdownNumView.setVisibility(View.GONE);
+            countdownSideView.setVisibility(View.GONE);
+            countdownHintView.setVisibility(View.GONE);
+            return;
+        }
+        countdownNumView.setVisibility(View.VISIBLE);
+        Matcher matcher = COUNTDOWN.matcher(value);
+        if (matcher.find()) {
+            int minutes = Integer.parseInt(matcher.group(1));
+            int seconds = Integer.parseInt(matcher.group(2));
+            countdownNumView.setText(String.format(Locale.CHINA, "%02d:%02d", minutes, seconds));
+            countdownNumView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 74f));
+            countdownSideView.setText("后自动关机");
+            countdownHintView.setText("家长可以现在解锁，多看 "
+                    + Prefs.parentPassMinutes(this) + " 分钟");
+            countdownSideView.setVisibility(View.VISIBLE);
+            countdownHintView.setVisibility(View.VISIBLE);
+        } else {
+            countdownNumView.setText(value);
+            countdownNumView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 26f));
+            countdownSideView.setVisibility(View.GONE);
+            countdownHintView.setVisibility(View.GONE);
+        }
     }
 
     @Override
@@ -240,7 +295,8 @@ public class NoticeActivity extends Activity {
         newQuestion();
         stage = 1;
         input = "";
-        messageView.setText("答对这道题再输家长密码(输满自动确认)");
+        stepTagView.setText("家长解锁 · 第一步");
+        messageView.setText("答对这道题再输家长密码（输满自动确认）");
         blockSection.setVisibility(View.GONE);
         unlockSection.setVisibility(View.VISIBLE);
         unlockPanelOpen = true;
@@ -344,11 +400,12 @@ public class NoticeActivity extends Activity {
                 Log.i(Config.TAG, "数学题答对: " + questionText() + " " + input);
                 stage = 2;
                 input = "";
-                messageView.setText("答对了, 再输家长密码("
-                        + expectedLength() + " 位, 输满自动确认)");
+                stepTagView.setText("家长解锁 · 第二步");
+                messageView.setText("答对了，再输家长密码（"
+                        + expectedLength() + " 位，输满自动确认）");
                 renderPanel();
             } else {
-                wrong("答案不对, 换一道再来");
+                wrong("答案不对，换一道再来");
             }
             return;
         }
@@ -378,6 +435,7 @@ public class NoticeActivity extends Activity {
         }
         newQuestion();
         stage = 1;
+        stepTagView.setText("家长解锁 · 第一步");
         messageView.setText(message);
         renderPanel();
     }
@@ -394,6 +452,8 @@ public class NoticeActivity extends Activity {
         if (stage == 1) {
             questionView.setText(questionText());
             inputView.setText(input.isEmpty() ? "—" : input);
+            inputView.setTextColor(input.isEmpty() ? 0x33FFFFFF : Theme.CORAL);
+            inputView.setLetterSpacing(0.14f);
             return;
         }
         questionView.setText("家长密码");
@@ -402,6 +462,8 @@ public class NoticeActivity extends Activity {
             sb.append('●');
         }
         inputView.setText(sb.length() == 0 ? "—" : sb.toString());
+        inputView.setTextColor(sb.length() == 0 ? 0x33FFFFFF : Theme.LEMON);
+        inputView.setLetterSpacing(0.28f);
     }
 
     private static int digitOf(int keyCode) {
@@ -422,51 +484,49 @@ public class NoticeActivity extends Activity {
     // ---- 界面 ----
 
     private View buildContentView() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Theme.NIGHT);
+        LinearLayout root = Ui.column(this);
+        root.setBackground(Theme.screenBackground(this));
+        root.setPadding(Theme.px(this, 48f), Theme.px(this, 27f),
+                Theme.px(this, 48f), Theme.px(this, 26f));
+        root.addView(Ui.topbar(this, "电视看护"));
         root.addView(buildBlockSection());
         root.addView(buildUnlockSection());
         return root;
     }
 
-    /**
-     * 云朵卡片: 大圆角 + 一圈亮色描边, 底下一层微渐变做出蓬松感。
-     * 圆角走 Theme.px(和字号同一个缩放口径), 写死像素的话小屏上会圆成药丸。
-     */
-    private LinearLayout newCloud() {
-        LinearLayout cloud = new LinearLayout(this);
-        cloud.setOrientation(LinearLayout.VERTICAL);
-        cloud.setGravity(Gravity.CENTER_HORIZONTAL);
-        cloud.setBackground(Theme.card(Theme.CARD, Theme.NIGHT, Theme.CARD_EDGE,
-                Theme.px(this, 32f), Theme.dip(this, 2f)));
-        int inner = Theme.dip(this, 20f);
-        cloud.setPadding(inner, inner, inner, inner);
-        return cloud;
-    }
+    /** 月亮：一个圆 + 三个环形山，纯 View 画的，不用贴图 */
+    private View buildMoon() {
+        FrameLayout box = new FrameLayout(this);
+        View disc = new View(this);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFFFFF8E2, 0xFFFFE6A8, 0xFFF0C766});
+        bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        disc.setBackground(bg);
+        box.addView(disc, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-    /**
-     * 「到点睡觉」吉祥物。PNG 是 NIGHT 纯色底, 直接坐在 CARD 上会露出一块深色方框,
-     * 所以外面再裹一层 NIGHT 底的圆角容器; 图还没生成时 newView 返回 GONE 的控件,
-     * 整块容器跟着收起, 版面不塌。
-     */
-    private View sleepingMascot() {
-        ImageView mascot = Mascot.newView(this, Mascot.SLEEP, Theme.px(this, 120f));
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.HORIZONTAL);
-        box.setGravity(Gravity.CENTER);
-        box.setBackground(Theme.card(Theme.NIGHT, Theme.NIGHT, 0, Theme.px(this, 24f), 0f));
-        int air = Theme.dip(this, 10f);
-        box.setPadding(air, air, air, air);
-        box.addView(mascot);
-        box.setVisibility(mascot.getVisibility() == View.GONE ? View.GONE : View.VISIBLE);
+        int[][] craters = {{38, 40, 15}, {66, 62, 9}, {48, 72, 6}};
+        for (int[] crater : craters) {
+            View dot = new View(this);
+            android.graphics.drawable.GradientDrawable dotBg =
+                    new android.graphics.drawable.GradientDrawable();
+            dotBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            dotBg.setColor(0x38BE9646);
+            dot.setBackground(dotBg);
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                    Theme.px(this, crater[2]), Theme.px(this, crater[2]));
+            params.leftMargin = Theme.px(this, crater[0]);
+            params.topMargin = Theme.px(this, crater[1]);
+            box.addView(dot, params);
+        }
         return box;
     }
 
     private View buildBlockSection() {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(Theme.NIGHT);
+        scroll.setBackgroundColor(0x00000000);
         blockSection = scroll;
         // 触屏设备(手机/平板)没有"确定"键: 点这一页任何位置都能进解锁面板
         scroll.setOnClickListener(new View.OnClickListener() {
@@ -476,164 +536,172 @@ public class NoticeActivity extends Activity {
             }
         });
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER);
-        int pad = Theme.dip(this, 20f);
-        root.setPadding(pad, pad, pad, pad);
-        scroll.addView(root, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout page = Ui.column(this);
+        page.setGravity(Gravity.CENTER);
+        scroll.addView(page, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        LinearLayout cloud = newCloud();
-        root.addView(cloud, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout card = Ui.column(this);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setBackground(Theme.card(0x14A78BFA, 0x08A78BFA, 0x47A78BFA,
+                Theme.px(this, 24f), Theme.dip(this, 1f)));
+        card.setPadding(Theme.px(this, 36f), Theme.px(this, 28f),
+                Theme.px(this, 36f), Theme.px(this, 22f));
 
-        TextView title = new TextView(this);
-        title.setText("电视看护");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 24f));
-        title.setTextColor(Theme.DIM);
-        title.setGravity(Gravity.CENTER);
-        cloud.addView(title);
+        FrameLayout moon = new FrameLayout(this);
+        moon.addView(buildMoon(), new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams moonParams = new LinearLayout.LayoutParams(
+                Theme.px(this, 88f), Theme.px(this, 88f));
+        card.addView(moon, moonParams);
 
-        int gap = Theme.dip(this, 14f);
+        titleView = Ui.strong(this, "电视看护", 41f, Theme.TEXT, Gravity.CENTER);
+        LinearLayout.LayoutParams titleParams = Ui.matchWidth();
+        titleParams.topMargin = Theme.px(this, 8f);
+        card.addView(titleView, titleParams);
 
-        LinearLayout.LayoutParams mascotParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mascotParams.bottomMargin = gap / 2;
-        cloud.addView(sleepingMascot(), mascotParams);
+        reasonView = Ui.text(this, "", 16f, Theme.TEXT_SOFT, Gravity.CENTER);
+        reasonView.setLineSpacing(Theme.px(this, 5f), 1f);
+        LinearLayout.LayoutParams reasonParams = new LinearLayout.LayoutParams(
+                Theme.px(this, 470f), ViewGroup.LayoutParams.WRAP_CONTENT);
+        reasonParams.topMargin = Theme.px(this, 8f);
+        card.addView(reasonView, reasonParams);
 
-        bodyView = new TextView(this);
-        bodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 30f));
-        bodyView.setTextColor(Theme.TEXT);
-        bodyView.setGravity(Gravity.CENTER);
-        bodyView.setPadding(0, gap, 0, gap);
-        cloud.addView(bodyView);
+        // 倒计时块
+        LinearLayout countdownBox = Ui.row(this);
+        countdownBox.setGravity(Gravity.CENTER);
+        countdownBox.setBackground(Theme.card(0x1AFF8E86, 0x10FF8E86, 0x47FF8E86,
+                Theme.px(this, 17f), Theme.dip(this, 1f)));
+        countdownBox.setPadding(Theme.px(this, 15f), Theme.px(this, 8f),
+                Theme.px(this, 21f), Theme.px(this, 8f));
+        LinearLayout.LayoutParams countdownParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        countdownParams.topMargin = Theme.px(this, 14f);
+        card.addView(countdownBox, countdownParams);
 
-        countdownView = new TextView(this);
-        countdownView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 54f));
-        countdownView.setTextColor(Theme.CORAL);
-        countdownView.setGravity(Gravity.CENTER);
-        countdownView.setTypeface(null, Typeface.BOLD);
-        countdownView.setPadding(0, gap / 2, 0, gap);
-        cloud.addView(countdownView);
+        countdownNumView = Ui.strong(this, "05:00", 74f, Theme.CORAL, Gravity.CENTER);
+        countdownNumView.setIncludeFontPadding(false);
+        countdownBox.addView(countdownNumView);
 
-        Button unlock = new Button(this);
-        unlock.setText("家长解锁");
-        unlock.setAllCaps(false);
-        unlock.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 24f));
-        unlock.setFocusable(true);
-        // 这个 Activity 跑在 Theme.NoTitleBar.Fullscreen(深色主题)上, 默认字色是浅的,
-        // 换成亮色的软糖底必须自己压成深色, 否则"家长解锁"糊成一团
-        unlock.setTextColor(Theme.NIGHT);
-        unlockIdle = Theme.candy(Theme.SKY, Theme.GRAPE, Theme.CARD_EDGE,
-                Theme.px(this, 26f), Theme.dip(this, 4f));
-        unlockFocused = Theme.candy(Theme.LEMON, Theme.CORAL, Theme.CARD_EDGE,
-                Theme.px(this, 26f), Theme.dip(this, 4f));
-        unlock.setBackground(unlockIdle);
-        int unlockPadH = Theme.dip(this, 28f);
-        int unlockPadV = Theme.dip(this, 12f);
-        unlock.setPadding(unlockPadH, unlockPadV, unlockPadH, unlockPadV);
-        bindFocusShine(unlock, unlockIdle, unlockFocused);
+        LinearLayout side = Ui.column(this);
+        side.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams sideParams = new LinearLayout.LayoutParams(
+                Theme.px(this, 210f), ViewGroup.LayoutParams.WRAP_CONTENT);
+        sideParams.leftMargin = Theme.px(this, 15f);
+        countdownBox.addView(side, sideParams);
+
+        countdownSideView = Ui.text(this, "后自动关机", 13f, Theme.TEXT_CORAL, Gravity.START);
+        side.addView(countdownSideView);
+        countdownHintView = Ui.text(this, "家长可以现在解锁，多看 30 分钟",
+                12f, Theme.DIM, Gravity.START);
+        countdownHintView.setSingleLine(true);
+        LinearLayout.LayoutParams hintParams = Ui.wrap();
+        hintParams.topMargin = Theme.px(this, 3f);
+        side.addView(countdownHintView, hintParams);
+
+        Button unlock = Ui.candyButton(this, "家长解锁", null,
+                0x14FFFFFF, 0x0DFFFFFF, 0x447FA0E0, Theme.TEXT, 14f);
+        unlock.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams unlockParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        unlockParams.topMargin = Theme.px(this, 16f);
         unlock.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 openPanel();
             }
         });
-        LinearLayout.LayoutParams unlockParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        unlockParams.setMargins(0, 0, 0, gap / 2);
-        cloud.addView(unlock, unlockParams);
+        // 家长入口是次要动作: 焦点时换成柠檬色, 一眼能看出压在哪
+        unlockIdle = unlock.getBackground();
+        unlockFocused = Theme.candy(0xFFFFE08C, Theme.LEMON, Theme.CARD_EDGE,
+                Theme.px(this, 20f), Theme.px(this, 6f));
+        unlock.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override
+            public void onFocusChange(View v, boolean hasFocus) {
+                v.setBackground(hasFocus ? unlockFocused : unlockIdle);
+                ((Button) v).setTextColor(hasFocus ? Theme.INK : Theme.TEXT);
+                v.animate().scaleX(hasFocus ? 1.04f : 1f)
+                        .scaleY(hasFocus ? 1.04f : 1f).setDuration(140L).start();
+            }
+        });
+        card.addView(unlock, unlockParams);
         unlockButton = unlock;
         unlockButton.setVisibility(View.GONE);
 
-        TextView hint = new TextView(this);
-        hint.setText(String.format(Locale.getDefault(), "%s 今天还可以看 %s",
+        long remaining = DailyUsage.remainingMs(this);
+        String footText = String.format(Locale.getDefault(), "%s 今天还可以看 %s",
                 Config.WATCHER_NAME,
-                DailyUsage.remainingMs(this) < 0
-                        ? "不限" : Formats.duration(DailyUsage.remainingMs(this))));
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 22f));
-        hint.setTextColor(Theme.CORAL);
-        hint.setGravity(Gravity.CENTER);
-        cloud.addView(hint);
-        return scroll;
-    }
+                remaining < 0 ? "不限" : Formats.duration(remaining));
+        TextView foot = Ui.text(this, footText + "  ·  每天 0 点重置  ·  按「确定」也能解锁",
+                11.5f, Theme.DIM, Gravity.CENTER);
+        foot.setSingleLine(true);
+        LinearLayout.LayoutParams footParams = Ui.matchWidth();
+        footParams.topMargin = Theme.px(this, 12f);
+        card.addView(foot, footParams);
 
-    /**
-     * 遥控器上没有鼠标, 焦点落在哪个按钮上必须一眼看出来 —— 换掉系统底之后
-     * 只剩这一条路: 聚焦时换成亮色那张底。只改画法, 不碰焦点顺序和按键分发。
-     *
-     * idle/shine 由调用方各自 new: 同一个 Drawable 实例挂在多个 View 上,
-     * 边界和 invalidate 回调会互相抢, 不如一开始就不共用。
-     */
-    private void bindFocusShine(final View view, final Drawable idle, final Drawable shine) {
-        view.setOnFocusChangeListener(new View.OnFocusChangeListener() {
-            @Override
-            public void onFocusChange(View v, boolean hasFocus) {
-                v.setBackground(hasFocus ? shine : idle);
-            }
-        });
+        page.addView(card, new LinearLayout.LayoutParams(
+                Theme.px(this, 590f), ViewGroup.LayoutParams.WRAP_CONTENT));
+        return scroll;
     }
 
     private View buildUnlockSection() {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(Theme.NIGHT);
+        scroll.setBackgroundColor(0x00000000);
         unlockSection = scroll;
         unlockSection.setVisibility(View.GONE);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER);
-        int pad = Theme.dip(this, 20f);
-        root.setPadding(pad, pad, pad, pad);
-        scroll.addView(root, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout page = Ui.column(this);
+        page.setGravity(Gravity.CENTER);
+        scroll.addView(page, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        LinearLayout cloud = newCloud();
-        root.addView(cloud, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout card = Ui.column(this);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setBackground(Theme.card(0x14FFFFFF, 0x08FFFFFF, 0x4A7FD1FF,
+                Theme.px(this, 22f), Theme.dip(this, 1f)));
+        card.setPadding(Theme.px(this, 30f), Theme.px(this, 20f),
+                Theme.px(this, 30f), Theme.px(this, 18f));
 
-        TextView title = new TextView(this);
-        title.setText("家长解锁");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 24f));
-        title.setTextColor(Theme.DIM);
-        title.setGravity(Gravity.CENTER);
-        cloud.addView(title);
+        LinearLayout tagRow = Ui.row(this);
+        tagRow.setGravity(Gravity.CENTER_VERTICAL);
+        tagRow.addView(new GlyphView(this, GlyphView.LOCK, Theme.SKY),
+                new LinearLayout.LayoutParams(Theme.px(this, 12f), Theme.px(this, 12f)));
+        stepTagView = Ui.text(this, "家长解锁 · 第一步", 12f, Theme.DIM, Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams tagParams = Ui.wrap();
+        tagParams.leftMargin = Theme.px(this, 5f);
+        tagRow.addView(stepTagView, tagParams);
+        card.addView(tagRow);
 
-        questionView = new TextView(this);
-        questionView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 48f));
-        questionView.setTextColor(Theme.TEXT);
-        questionView.setGravity(Gravity.CENTER);
-        questionView.setTypeface(null, Typeface.BOLD);
-        questionView.setPadding(0, Theme.dip(this, 12f), 0, 0);
-        cloud.addView(questionView);
+        questionView = Ui.strong(this, "37 × 6 = ?", 39f, Theme.TEXT, Gravity.CENTER);
+        LinearLayout.LayoutParams questionParams = Ui.matchWidth();
+        questionParams.topMargin = Theme.px(this, 8f);
+        card.addView(questionView, questionParams);
 
-        inputView = new TextView(this);
-        inputView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 40f));
-        inputView.setTextColor(Theme.CORAL);
-        inputView.setGravity(Gravity.CENTER);
-        int inputPad = Theme.dip(this, 8f);
-        inputView.setPadding(0, inputPad, 0, inputPad);
-        cloud.addView(inputView);
+        inputView = Ui.strong(this, "—", 32f, 0x33FFFFFF, Gravity.CENTER);
+        inputView.setBackground(Theme.card(0xCC000000, 0xCC000000, 0x1FFFFFFF,
+                Theme.px(this, 12f), Theme.dip(this, 1f)));
+        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
+                Theme.px(this, 310f), Theme.px(this, 52f));
+        inputParams.topMargin = Theme.px(this, 8f);
+        card.addView(inputView, inputParams);
 
-        messageView = new TextView(this);
-        messageView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 22f));
-        messageView.setTextColor(Theme.DIM);
-        messageView.setGravity(Gravity.CENTER);
-        messageView.setPadding(0, 0, 0, Theme.dip(this, 10f));
-        cloud.addView(messageView);
+        messageView = Ui.text(this, "", 12f, Theme.DIM, Gravity.CENTER);
+        LinearLayout.LayoutParams messageParams = new LinearLayout.LayoutParams(
+                Theme.px(this, 310f), ViewGroup.LayoutParams.WRAP_CONTENT);
+        messageParams.topMargin = Theme.px(this, 7f);
+        messageParams.bottomMargin = Theme.px(this, 9f);
+        card.addView(messageView, messageParams);
 
         GridLayout keys = new GridLayout(this);
         keys.setColumnCount(3);
         keys.setRowCount(4);
         keypad = keys;
         LinearLayout.LayoutParams keysParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         keysParams.gravity = Gravity.CENTER_HORIZONTAL;
-        cloud.addView(keys, keysParams);
+        card.addView(keys, keysParams);
         for (int i = 1; i <= 9; i++) {
             final int digit = i;
             keys.addView(keyButton(String.valueOf(i), new Runnable() {
@@ -661,6 +729,16 @@ public class NoticeActivity extends Activity {
                 submit();
             }
         }));
+
+        TextView note = Ui.text(this,
+                "同一道题累计答错 3 次，面板会自动关闭 · 返回键也可以关",
+                10.5f, Theme.DIM, Gravity.CENTER);
+        LinearLayout.LayoutParams noteParams = Ui.matchWidth();
+        noteParams.topMargin = Theme.px(this, 8f);
+        card.addView(note, noteParams);
+
+        page.addView(card, new LinearLayout.LayoutParams(
+                Theme.px(this, 470f), ViewGroup.LayoutParams.WRAP_CONTENT));
         return scroll;
     }
 
@@ -668,20 +746,41 @@ public class NoticeActivity extends Activity {
         Button button = new Button(this);
         button.setText(label);
         button.setAllCaps(false);
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 22f));
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 21f));
+        button.setTextColor(Theme.TEXT);
         button.setFocusable(true);
-        // 键位尺寸是电视上量出来的 86dp x 50dp, 一个像素都不动: 只把系统灰底换成同尺寸的小云朵
-        float keyRadius = Theme.px(this, 18f);
-        Drawable keyIdle = Theme.card(Theme.CARD, Theme.NIGHT, Theme.CARD_EDGE,
-                keyRadius, Theme.dip(this, 2f));
-        Drawable keyFocused = Theme.card(Theme.CARD, Theme.NIGHT, Theme.LEMON,
-                keyRadius, Theme.dip(this, 3f));
-        button.setBackground(keyIdle);
-        bindFocusShine(button, keyIdle, keyFocused);
+        button.setIncludeFontPadding(false);
+
+        float radius = Theme.px(this, 9f);
+        Drawable idle = Theme.card(Theme.CARD_TOP, Theme.CARD_BOTTOM, Theme.CARD_EDGE,
+                radius, Theme.dip(this, 1f));
+        Drawable focused = Theme.card(0xFFFFE08C, Theme.LEMON, Theme.LEMON,
+                radius, Theme.dip(this, 1f));
+        Drawable okIdle = Theme.card(0x263FD06A, 0x1A3FD06A, 0x663FD06A,
+                radius, Theme.dip(this, 1f));
+        Drawable okFocused = Theme.card(0xFF7CF0A1, Theme.MINT, Theme.MINT,
+                radius, Theme.dip(this, 1f));
+
+        final boolean isOk = "确定".equals(label);
+        final Drawable normal = isOk ? okIdle : idle;
+        final Drawable hot = isOk ? okFocused : focused;
+        button.setBackground(normal);
+        if (isOk) {
+            button.setTextColor(Theme.TEXT_MINT);
+        }
+        button.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override
+            public void onFocusChange(View v, boolean hasFocus) {
+                v.setBackground(hasFocus ? hot : normal);
+                button.setTextColor(hasFocus ? Theme.INK
+                        : (isOk ? Theme.TEXT_MINT : Theme.TEXT));
+            }
+        });
+
         GridLayout.LayoutParams params = new GridLayout.LayoutParams();
-        params.width = Theme.dip(this, 86f);
+        params.width = Theme.dip(this, 85f);
         params.height = Theme.dip(this, 50f);
-        int margin = Theme.dip(this, 5f);
+        int margin = Theme.dip(this, 4f);
         params.setMargins(margin, margin, margin, margin);
         button.setLayoutParams(params);
         button.setOnClickListener(new View.OnClickListener() {

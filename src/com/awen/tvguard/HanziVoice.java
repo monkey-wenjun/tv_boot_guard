@@ -42,6 +42,33 @@ final class HanziVoice {
      */
     private static volatile Context owner;
 
+    /**
+     * 最近一次读音的状态，给状态页 / 云端上报看：正常 / 没配云端 / HTTP 403 / 下载出错 /
+     * 播放失败。以前这条链路失败是"静音降级"的，电视上一个字都不念，家长和肉眼都看不出
+     * 到底是没网、没口令还是 COS/TTS 挂了 —— 现在把原因留在明面上。
+     */
+    private static volatile String lastStatus = "还没用过";
+
+    static String lastStatus() {
+        return lastStatus;
+    }
+
+    /** 本地已经缓存的读音文件数（状态页用来判断"是没配好还是根本没缓存"） */
+    static int cachedCount(Context context) {
+        File dir = new File(context.getCacheDir(), "voice");
+        File[] files = dir.listFiles();
+        if (files == null) {
+            return 0;
+        }
+        int count = 0;
+        for (File file : files) {
+            if (file.getName().endsWith(".wav") && file.length() > 0) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     static boolean introPlaying() {
         return introPlaying;
     }
@@ -160,8 +187,11 @@ final class HanziVoice {
     private static File download(Context context, String key, String value) {
         String base = Prefs.cloudUrl(context);
         String token = Prefs.cloudToken(context);
-        if (base == null || base.isEmpty() || token == null || token.isEmpty()
-                || value == null || value.isEmpty()) {
+        if (base == null || base.isEmpty() || token == null || token.isEmpty()) {
+            lastStatus = "没配云端";
+            return null;
+        }
+        if (value == null || value.isEmpty()) {
             return null;
         }
         File dir = new File(context.getCacheDir(), "voice");
@@ -184,6 +214,7 @@ final class HanziVoice {
             connection.setRequestProperty("X-TvGuard-Token", token);
             int code = connection.getResponseCode();
             if (code != 200) {
+                lastStatus = "HTTP " + code;
                 Log.i(Config.TAG, "读音下载失败 HTTP " + code + "（" + value + "）");
                 return null;
             }
@@ -196,10 +227,13 @@ final class HanziVoice {
                 }
             }
             if (!temp.renameTo(file)) {
+                lastStatus = "缓存写入失败";
                 return null;
             }
+            lastStatus = "正常";
             return file;
         } catch (Throwable t) {
+            lastStatus = "下载出错";
             Log.i(Config.TAG, "读音下载出错: " + t);
             return null;
         } finally {
@@ -248,6 +282,7 @@ final class HanziVoice {
             player.prepare();
             player.start();
         } catch (Throwable t) {
+            lastStatus = "播放失败";
             Log.i(Config.TAG, "播放失败: " + t);
             stop();
             if (onDone != null) {

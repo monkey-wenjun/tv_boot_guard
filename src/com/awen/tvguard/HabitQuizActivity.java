@@ -2,7 +2,9 @@ package com.awen.tvguard;
 
 import android.app.Activity;
 import android.content.Context;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -33,6 +35,9 @@ import java.util.Calendar;
  *
  * 顺序: **先问这三题 → 再进认字页(认字+闯关)** → 才放行看哔哩哔哩。
  * 遥控器: 左右选、OK 确认; 触屏直接点。长按 OK 5 秒是家长入口(回 CleanYourTV 桌面)。
+ *
+ * 版面: 2026-12 按 design/index.html 重做 —— 顶栏 / 问候 + 进度点 / 一张问题卡 /
+ * 底部遥控器提示。答「没有」时选项变灰, 卡片底下多一条倒计时。
  */
 public class HabitQuizActivity extends Activity {
 
@@ -52,11 +57,6 @@ public class HabitQuizActivity extends Activity {
 
     /** 家长入口: 长按确定键这么久 -> 回 VIDAA 桌面 */
     private static final long PARENT_EXIT_HOLD_MS = 5000L;
-
-    /** 选项卡片圆角 / 软糖厚度的版面基准数（实际像素走 Theme.px，小屏不至于变成药丸） */
-    private static final float CARD_RADIUS = 28f;
-    /** 全答完那一刻的欢呼吉祥物高度（版面基准数） */
-    private static final float CHEER_RESULT_HEIGHT = 160f;
 
     /** 这一页正开着没有(看护页用它防重复拉起) */
     private static volatile boolean running = false;
@@ -81,12 +81,20 @@ public class HabitQuizActivity extends Activity {
     /** 这一轮问的是第几道(值取自 active) */
     private int question = 0;
 
-    private TextView progressView;
+    private TextView titleView;
+    private LinearLayout dotsRow;
+    private TextView badgeView;
     private TextView promptView;
     private LinearLayout optionsRow;
     private TextView feedbackView;
+    private LinearLayout lockRow;
+    private TextView lockView;
+    private LinearLayout lockTrack;
+    private View lockFill;
+    private View lockRest;
 
     private int index = 0;
+    private int waitSeconds = 60;
     private final StringBuilder answers = new StringBuilder();
     private long lockedUntilElapsed = 0L;
     private long okDownAtElapsed = 0L;
@@ -95,10 +103,11 @@ public class HabitQuizActivity extends Activity {
         public void run() {
             long left = (lockedUntilElapsed - SystemClock.elapsedRealtime() + 999) / 1000;
             if (left > 0) {
-                feedbackView.setText(TODO[question] + "（还要等 " + left + " 秒）");
+                updateLock(left);
                 handler.postDelayed(this, 1000L);
                 return;
             }
+            lockRow.setVisibility(View.GONE);
             showQuestion();
         }
     };
@@ -115,6 +124,7 @@ public class HabitQuizActivity extends Activity {
         boolean morning = morningQuestionsNow();
         boolean inSchoolWindow = QuietHours.inSchoolWindowNow(this);
         active = questionsFor(morning, inSchoolWindow);
+        waitSeconds = Math.max(5, Prefs.studyWaitSeconds(this));
         Log.i(Config.TAG, "开机问答: 上学时段[" + QuietHours.schoolText(this) + "], "
                 + "问 " + active.length + " 道题"
                 + (morning ? "" : "(早饭/刷牙已过点)")
@@ -169,44 +179,142 @@ public class HabitQuizActivity extends Activity {
         }, "habit-voice").start();
     }
 
+    // ── 版面 ──────────────────────────────────────────────────────
+
     private View buildUi() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER_HORIZONTAL);
-        root.setBackgroundColor(Theme.NIGHT);
-        root.setPadding(Theme.px(this, 80), Theme.px(this, 70), Theme.px(this, 80), Theme.px(this, 60));
+        LinearLayout root = Ui.column(this);
+        root.setBackground(Theme.screenBackground(this));
+        int padH = Theme.px(this, 48f);
+        root.setPadding(padH, Theme.px(this, 27f), padH, Theme.px(this, 26f));
 
-        root.addView(text("先回答几个问题", 28, Theme.SKY, Gravity.CENTER));
-        progressView = text("", 26, Theme.LEMON, Gravity.CENTER);
-        progressView.setPadding(0, Theme.px(this, 30), 0, Theme.px(this, 20));
-        root.addView(progressView);
-        promptView = text("", 44, Theme.TEXT, Gravity.CENTER);
-        promptView.setPadding(0, Theme.px(this, 20), 0, Theme.px(this, 50));
-        root.addView(promptView);
+        root.addView(Ui.topbar(this, "电视看护"));
+        root.addView(Ui.spacer(this, 8f));
 
-        optionsRow = new LinearLayout(this);
-        optionsRow.setOrientation(LinearLayout.HORIZONTAL);
+        // 问候 + 标题 + 进度点
+        LinearLayout head = Ui.column(this);
+        head.setGravity(Gravity.CENTER_HORIZONTAL);
+        head.addView(Ui.eyebrow(this, greeting() + "，" + childName()));
+
+        titleView = Ui.strong(this, "", 28f, Theme.TEXT, Gravity.CENTER);
+        LinearLayout.LayoutParams titleParams = Ui.wrap();
+        titleParams.topMargin = Theme.px(this, 7f);
+        head.addView(titleView, titleParams);
+
+        dotsRow = Ui.row(this);
+        dotsRow.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams dotParams = Ui.wrap();
+        dotParams.topMargin = Theme.px(this, 10f);
+        head.addView(dotsRow, dotParams);
+        root.addView(head);
+
+        root.addView(Ui.flex(this));
+
+        // 问题卡
+        LinearLayout card = Ui.column(this);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setBackground(Theme.card(0x1AFFFFFF, 0x08FFFFFF, 0x337FD1FF,
+                Theme.px(this, 22f), Theme.dip(this, 1f)));
+        card.setPadding(Theme.px(this, 36f), Theme.px(this, 27f),
+                Theme.px(this, 36f), Theme.px(this, 26f));
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                Theme.px(this, 660f), ViewGroup.LayoutParams.WRAP_CONTENT);
+        root.addView(card, cardParams);
+
+        LinearLayout badgeWrap = Ui.row(this);
+        badgeWrap.setGravity(Gravity.CENTER);
+        badgeView = Ui.circleBadge(this, SHORT[0], 42f, Theme.INK, Theme.LEMON, 0);
+        // 圈里放的是文字, 稍微小一点才塞得下
+        badgeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 14f));
+        badgeWrap.addView(badgeView);
+        card.addView(badgeWrap);
+
+        promptView = Ui.strong(this, "", 34f, Theme.TEXT, Gravity.CENTER);
+        promptView.setLineSpacing(Theme.px(this, 6f), 1f);
+        LinearLayout.LayoutParams promptParams = Ui.matchWidth();
+        promptParams.topMargin = Theme.px(this, 13f);
+        card.addView(promptView, promptParams);
+
+        optionsRow = Ui.row(this);
         optionsRow.setGravity(Gravity.CENTER);
-        root.addView(optionsRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams optionsParams = Ui.wrap();
+        optionsParams.topMargin = Theme.px(this, 20f);
+        card.addView(optionsRow, optionsParams);
 
-        feedbackView = text("", 30, Theme.DIM, Gravity.CENTER);
-        feedbackView.setPadding(0, Theme.px(this, 50), 0, 0);
-        root.addView(feedbackView);
-        root.addView(text("遥控器：左右选择，按 OK 确认", 18, Theme.DIM, Gravity.CENTER));
+        feedbackView = Ui.text(this, "", 13.5f, Theme.TEXT_CORAL, Gravity.CENTER);
+        LinearLayout.LayoutParams feedbackParams = Ui.matchWidth();
+        feedbackParams.topMargin = Theme.px(this, 14f);
+        card.addView(feedbackView, feedbackParams);
+
+        // 答「没有」之后才出现: 一条倒计时
+        lockRow = Ui.column(this);
+        lockRow.setVisibility(View.GONE);
+        lockRow.setBackground(Theme.card(0x1AFF8E86, 0x10FF8E86, 0x57FF8E86,
+                Theme.px(this, 20f), Theme.dip(this, 1f)));
+        lockRow.setPadding(Theme.px(this, 16f), Theme.px(this, 9f),
+                Theme.px(this, 16f), Theme.px(this, 11f));
+        LinearLayout.LayoutParams lockParams = new LinearLayout.LayoutParams(
+                Theme.px(this, 480f), ViewGroup.LayoutParams.WRAP_CONTENT);
+        lockParams.topMargin = Theme.px(this, 14f);
+        card.addView(lockRow, lockParams);
+
+        lockView = Ui.text(this, "", 13f, Theme.TEXT_CORAL, Gravity.CENTER);
+        lockRow.addView(lockView);
+
+        lockTrack = Ui.row(this);
+        lockTrack.setBackground(Theme.card(0x33FF8E86, 0x33FF8E86, 0,
+                Theme.px(this, 3f), 0));
+        lockTrack.setPadding(0, 0, 0, 0);
+        LinearLayout.LayoutParams trackParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Theme.px(this, 3f));
+        trackParams.topMargin = Theme.px(this, 8f);
+        lockRow.addView(lockTrack, trackParams);
+
+        lockFill = new View(this);
+        lockFill.setBackground(Theme.card(0xFFFF8E86, 0xFFFF8E86, 0,
+                Theme.px(this, 3f), 0));
+        lockRest = new View(this);
+        lockTrack.addView(lockFill, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        lockTrack.addView(lockRest, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.MATCH_PARENT, 0f));
+
+        root.addView(Ui.flex(this));
+        root.addView(Ui.text(this,
+                "左右选择，按 OK 确认 · 题目会自动念出来", 12f, Theme.DIM, Gravity.CENTER));
         return root;
     }
 
     private void startQuiz() {
         index = 0;
         answers.setLength(0);
+        titleView.setText("先回答 " + active.length + " 个小问题");
+        buildDots();
         showQuestion();
+    }
+
+    private void buildDots() {
+        dotsRow.removeAllViews();
+        for (int i = 0; i < active.length; i++) {
+            View dot = new View(this);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setShape(GradientDrawable.OVAL);
+            bg.setColor(i <= index ? Theme.LEMON : 0x22FFFFFF);
+            dot.setBackground(bg);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    Theme.px(this, i == index ? 22f : 7f), Theme.px(this, 7f));
+            params.leftMargin = Theme.px(this, i == 0 ? 0 : 5f);
+            params.rightMargin = Theme.px(this, 5f);
+            dot.setLayoutParams(params);
+            dotsRow.addView(dot);
+        }
     }
 
     private void showQuestion() {
         question = active[index];
         feedbackView.setText("");
-        progressView.setText("第 " + (index + 1) + " 题 / 共 " + active.length + " 题");
+        lockRow.setVisibility(View.GONE);
+        buildDots();
+        badgeView.setText(SHORT[question]);
         promptView.setText(QUESTIONS[question]);
         speak(QUESTIONS[question]);
         optionsRow.removeAllViews();
@@ -217,34 +325,60 @@ public class HabitQuizActivity extends Activity {
         }
     }
 
+    /**
+     * 选项卡片。未聚焦是暗卡片 + 亮色描边；聚焦时「是」变薄荷实心、「没有」变柠檬实心，
+     * 前面加 ▶ —— 只有遥控器，孩子必须一眼看出焦点压在哪个上。
+     */
     private Button option(final String label, final boolean yes) {
         final Button button = new Button(this);
         button.setText(label);
-        // 别做那么大: 之前 56sp/最小 320dp, 1080p 电视上是一整块占半屏(机主嫌大)
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 34));
-        button.setMinWidth(Theme.px(this, 190));
         button.setAllCaps(false);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 22f));
         button.setTextColor(Theme.TEXT);
-        button.setBackground(optionCard(false));
+        button.setGravity(Gravity.CENTER);
+        button.setIncludeFontPadding(false);
         button.setFocusable(true);
-        button.setPadding(Theme.px(this, 28), Theme.px(this, 10), Theme.px(this, 28), Theme.px(this, 10));
+        button.setPadding(Theme.px(this, 21f), Theme.px(this, 13f),
+                Theme.px(this, 21f), Theme.px(this, 13f));
+
+        final float radius = Theme.px(this, 15f);
+        final Drawable idle;
+        if (yes) {
+            idle = Theme.card(0x263FD06A, 0x123FD06A, 0x663FD06A, radius, Theme.dip(this, 1.5f));
+        } else {
+            idle = Theme.card(Theme.CARD_TOP, Theme.CARD_BOTTOM, Theme.CARD_EDGE, radius,
+                    Theme.dip(this, 1.5f));
+        }
+        final Drawable hot;
+        if (yes) {
+            GradientDrawable green = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{0xFF7CF0A1, Theme.MINT});
+            green.setCornerRadius(radius);
+            green.setStroke(Theme.px(this, 2.5f), Theme.LEMON);
+            hot = green;
+        } else {
+            GradientDrawable lemon = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{0xFFFFE08C, Theme.LEMON});
+            lemon.setCornerRadius(radius);
+            lemon.setStroke(Theme.px(this, 2.5f), 0x66FFFFFF);
+            hot = lemon;
+        }
+
+        button.setBackground(idle);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.leftMargin = Theme.px(this, 44);
-        params.rightMargin = Theme.px(this, 44);
+                Theme.px(this, 150f), ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.leftMargin = Theme.px(this, 16f);
+        params.rightMargin = Theme.px(this, 16f);
         button.setLayoutParams(params);
+
         button.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override
             public void onFocusChange(View view, boolean focused) {
-                if (focused) {
-                    button.setBackground(optionCard(true));
-                    button.setTextColor(Theme.NIGHT);   // 软糖是亮色底，白字压不住
-                    button.setText("▶ " + label);
-                } else {
-                    button.setBackground(optionCard(false));
-                    button.setTextColor(Theme.TEXT);
-                    button.setText(label);
-                }
+                button.setBackground(focused ? hot : idle);
+                button.setTextColor(focused ? Theme.INK : Theme.TEXT);
+                button.setText(focused ? "▶ " + label : label);
+                button.animate().scaleX(focused ? 1.05f : 1f)
+                        .scaleY(focused ? 1.05f : 1f).setDuration(140L).start();
             }
         });
         button.setOnClickListener(new View.OnClickListener() {
@@ -273,12 +407,40 @@ public class HabitQuizActivity extends Activity {
         // 回答"没有": 不允许进入, 停在本题, 按钮锁一会儿
         int wait = Math.max(5, Prefs.studyWaitSeconds(this));
         lockedUntilElapsed = SystemClock.elapsedRealtime() + wait * 1000L;
-        feedbackView.setTextColor(Theme.CORAL);
+        waitSeconds = wait;
+        feedbackView.setTextColor(Theme.TEXT_CORAL);
         feedbackView.setText("还没做完呀，" + TODO[question]);
+        optionsRow.removeAllViews();
+        optionsRow.addView(option("是", true));
+        optionsRow.addView(option("没有", false));
+        setChoicesDimmed(true);
+        updateLock(wait);
+        lockRow.setVisibility(View.VISIBLE);
         speak("还没做完呀，" + TODO[question]);
         Log.i(Config.TAG, "开机问答回答「没有」: " + SHORT[question] + ", 锁 " + wait + " 秒");
         handler.removeCallbacks(waitTick);
         handler.postDelayed(waitTick, 1000L);
+    }
+
+    private void setChoicesDimmed(boolean dimmed) {
+        for (int i = 0; i < optionsRow.getChildCount(); i++) {
+            View child = optionsRow.getChildAt(i);
+            child.setAlpha(dimmed ? 0.38f : 1f);
+            child.setFocusable(!dimmed);
+            child.setClickable(!dimmed);
+        }
+    }
+
+    private void updateLock(long left) {
+        lockView.setText("还没做完，还要等 " + left + " 秒才能重新回答");
+        int total = Math.max(1, waitSeconds);
+        float done = Math.max(0.02f, (total - left) / (float) total);
+        LinearLayout.LayoutParams fillParams = (LinearLayout.LayoutParams) lockFill.getLayoutParams();
+        LinearLayout.LayoutParams restParams = (LinearLayout.LayoutParams) lockRest.getLayoutParams();
+        fillParams.weight = done;
+        restParams.weight = Math.max(0.001f, 1f - done);
+        lockFill.setLayoutParams(fillParams);
+        lockRest.setLayoutParams(restParams);
     }
 
     /** 记一行答案给家长看(状态里会带出去) */
@@ -300,14 +462,15 @@ public class HabitQuizActivity extends Activity {
     private void finishAllYes() {
         Prefs.setHabitPending(this, false);
         Log.i(Config.TAG, "开机问答全过: " + Prefs.habitAnswers(this));
-        progressView.setText("都答完了，真棒！");
+        titleView.setText("都答完了，真棒！");
         promptView.setText("现在去认今天的字吧");
-        feedbackView.setTextColor(Theme.MINT);
+        feedbackView.setTextColor(Theme.TEXT_MINT);
         feedbackView.setText("开始认字…");
-        speak("都答完了，真棒！现在去认今天的字吧");
+        badgeView.setBackground(null);
+        badgeView.setText("✓");
+        badgeView.setTextColor(Theme.MINT);
+        badgeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 34f));
         optionsRow.removeAllViews();
-        // 全答完的欢呼：没有 PNG 时这个 view 自己 GONE，选项行本来就清空了，不会多出空洞
-        optionsRow.addView(Mascot.newView(this, Mascot.CHEER, Theme.px(this, CHEER_RESULT_HEIGHT)));
         setResult(RESULT_OK);
         handler.postDelayed(new Runnable() {
             @Override
@@ -359,25 +522,21 @@ public class HabitQuizActivity extends Activity {
         // 不给退: 答完才走
     }
 
-    /** size 是电视上定稿的字号(sp)，本机按 uiScale 折一下，手机上不会一个大字顶掉半屏 */
-    private TextView text(String content, float size, int color, int gravity) {
-        TextView view = new TextView(this);
-        view.setText(content);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, size));
-        view.setTextColor(color);
-        view.setGravity(gravity);
-        return view;
+    // ── 小工具 ────────────────────────────────────────────────────
+
+    private static String childName() {
+        String name = Config.WATCHER_NAME == null ? "" : Config.WATCHER_NAME.trim();
+        return name.isEmpty() ? "小朋友" : name;
     }
 
-    /**
-     * 选项卡片底。未聚焦是夜空里的暗卡片 + 亮色描边，聚焦是「天蓝→葡萄紫」的软糖（下沿
-     * 露出一条深色当厚度）—— 只有遥控器，孩子必须一眼看出焦点压在「是」还是「没有」上。
-     */
-    private Drawable optionCard(boolean focused) {
-        float radius = Theme.px(this, CARD_RADIUS);
-        if (focused) {
-            return Theme.candy(Theme.SKY, Theme.GRAPE, Theme.CARD_EDGE, radius, Theme.px(this, 8f));
+    private static String greeting() {
+        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        if (hour < 11) {
+            return "早上好";
         }
-        return Theme.card(Theme.CARD, Theme.CARD, Theme.CARD_EDGE, radius, Theme.px(this, 3f));
+        if (hour < 18) {
+            return "下午好";
+        }
+        return "晚上好";
     }
 }

@@ -22,10 +22,22 @@ public final class Theme {
 
     /** 页面底色：深夜蓝 */
     public static final int NIGHT = 0xFF0B1026;
+    /** 页面底色最深一档（::before 星空 / 焦点环内圈） */
+    public static final int NIGHT_DEEP = 0xFF080D20;
+    /** 页面顶部那层稍亮的蓝（渐变起点） */
+    public static final int NIGHT_TOP = 0xFF0A1128;
     /** 卡片底色 */
     public static final int CARD = 0xFF161F3D;
+    /** 卡片渐变：上沿微亮 */
+    public static final int CARD_TOP = 0x16FFFFFF;
+    /** 卡片渐变：下沿沉下去 */
+    public static final int CARD_BOTTOM = 0x08FFFFFF;
     /** 卡片描边 / 分隔线 */
     public static final int CARD_EDGE = 0xFF2B3A6B;
+    /** 更淡的一圈描边（大卡片用） */
+    public static final int EDGE_SOFT = 0x2E7FD1FF;
+    /** 分隔线 */
+    public static final int LINE = 0x14FFFFFF;
 
     /** 主文字 */
     public static final int TEXT = 0xFFF1F5FF;
@@ -33,6 +45,16 @@ public final class Theme {
     public static final int TEXT_SOFT = 0xFFC9D6FF;
     /** 次要文字：说明、脚注 */
     public static final int DIM = 0xFF8FA3C8;
+    /** 深色文字(压在亮色软糖按钮上的字) */
+    public static final int INK = 0xFF08102A;
+    /** 薄荷色系文字 */
+    public static final int TEXT_MINT = 0xFFD7FFE4;
+    /** 珊瑚色系文字 */
+    public static final int TEXT_CORAL = 0xFFFFC9C4;
+    /** 柠檬色系文字 */
+    public static final int TEXT_LEMON = 0xFFFFE6A8;
+    /** 天蓝色系文字 */
+    public static final int TEXT_SKY = 0xFFCFEAFF;
 
     /** 柠檬黄：强调、例句 */
     public static final int LEMON = 0xFFFFD166;
@@ -92,6 +114,39 @@ public final class Theme {
             drawable.setStroke((int) Math.max(1f, strokeWidthPx), strokeColor);
         }
         return drawable;
+    }
+
+    /** 半透明柔光卡片（设计稿里的 .card）：上亮下暗 + 一圈淡描边 */
+    public static Drawable softCard(Context context, float radiusPx) {
+        return card(CARD_TOP, CARD_BOTTOM, EDGE_SOFT, radiusPx, dip(context, 1f));
+    }
+
+    /**
+     * 整页底色：深夜蓝竖向渐变 + 左上角一团天光、右下角一团紫光。
+     *
+     * 原来五个界面都是一块纯色 NIGHT，看着像"没画完"；这里用 Drawable 叠三层就够，
+     * 不用贴图，也没有额外内存。
+     */
+    public static Drawable screenBackground(Context context) {
+        GradientDrawable base = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{NIGHT_TOP, NIGHT, NIGHT_DEEP});
+
+        GradientDrawable skyGlow = new GradientDrawable();
+        skyGlow.setShape(GradientDrawable.RECTANGLE);
+        skyGlow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        skyGlow.setColors(new int[]{0x247FD1FF, 0x007FD1FF});
+        skyGlow.setGradientRadius(Math.max(1f, px(context, 1100f)));
+        skyGlow.setGradientCenter(0.10f, -0.05f);
+
+        GradientDrawable grapeGlow = new GradientDrawable();
+        grapeGlow.setShape(GradientDrawable.RECTANGLE);
+        grapeGlow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        grapeGlow.setColors(new int[]{0x22A78BFA, 0x00A78BFA});
+        grapeGlow.setGradientRadius(Math.max(1f, px(context, 900f)));
+        grapeGlow.setGradientCenter(0.94f, 1.08f);
+
+        return new LayerDrawable(new Drawable[]{base, skyGlow, grapeGlow});
     }
 
     /**

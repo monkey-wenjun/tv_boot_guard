@@ -76,7 +76,8 @@ public class StrokeOrderView extends View {
 
     public StrokeOrderView(Context context, AttributeSet attrs) {
         super(context, attrs);
-        panelPaint.setColor(Theme.NIGHT);
+        // 认字页现在把米字格垫在下面（MiGridView），这一层只做"底"，不能挡住格子
+        panelPaint.setColor(Color.TRANSPARENT);
         donePaint.setColor(Theme.DIM);              // 已经写过的笔画：暗一点但不至于看不见
         currentPaint.setColor(Theme.SKY);           // 正在写的这一笔：亮
         brushPaint.setStyle(Paint.Style.STROKE);

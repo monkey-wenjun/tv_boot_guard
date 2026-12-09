@@ -12,6 +12,7 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -88,7 +89,8 @@ public class MainActivity extends Activity {
     }
     /** 笔顺动画 */
     private StrokeOrderView gateStrokeView;
-    private Button speakButton;
+    private LinearLayout speakButton;
+    private TextView speakLabel;
     /** 读音。电视上不一定有中文语音包, 没有就把按钮标出来 */
     private TextToSpeech tts;
     private boolean ttsReady;
@@ -99,6 +101,48 @@ public class MainActivity extends Activity {
     private TextView limitsView;
     private TextView detailView;
     private Button learnedButton;
+
+    /* ── 2026-12 新版面新增的控件 ───────────────────────────────── */
+
+    /** 认字页顶栏右边的「今天还可以看 X」 */
+    private LinearLayout gateRemainingChip;
+    private TextView gateRemainingText;
+    /** 左边米字格 + 笔顺 */
+    private LinearLayout gateStrokeCard;
+    private LinearLayout gateStudyMain;
+    private LinearLayout gateActions;
+    private LinearLayout gateJourney;
+    private MiGridView miGrid;
+    /** 「3 / 5 画 · 正在写「竖」」 */
+    private TextView strokeCountView;
+    private int strokeTotal;
+    /** 笔顺名的小药丸（当前这一笔高亮） */
+    private LinearLayout strokeChipsRow;
+    private final java.util.List<TextView> strokeChipViews = new java.util.ArrayList<>();
+    /** 底部行动条上的「还要等 N 秒」 */
+    private LinearLayout gateWaitChip;
+    private TextView gateWaitText;
+    /** 「不能看」那一页单独一块（不跟认字卡混在一起） */
+    private LinearLayout blockedSection;
+    private TextView blockedBodyView;
+    private TextView blockedHintView;
+    /** 状态页的三张指标卡 + 明细行 */
+    private TextView metricSessionView;
+    private TextView metricDailyView;
+    private TextView metricUsedView;
+    private View usageBarFill;
+    private TextView rowScreenView;
+    private TextView rowWordView;
+    private TextView rowStartupView;
+    private TextView rowQuietView;
+    private TextView rowCooldownView;
+    private TextView rowVoiceView;
+    private View usageBarTrack;
+    /** 声调小药丸 / 状态页的「很充裕」胶囊 */
+    private TextView gateToneView;
+    private LinearLayout statusToneChip;
+    private TextView statusToneText;
+
     /** 这次界面是 ROM 在待机唤醒时拉起来的(那一刻网络必然还没恢复) */
     private boolean launchedByResume;
     /** 当前显示的是"不能看"的提示(而不是认字页/状态页) */
@@ -402,14 +446,14 @@ public class MainActivity extends Activity {
         boolean alreadyShowing = !showingBlocked
                 && gateSection.getVisibility() == View.VISIBLE
                 && word.equals(String.valueOf(gateWordView.getText()));
-        gateTitleView.setText("今天要认的字");
         gateHintView.setText(StudyWords.learnedToday(this)
                 ? "今天已经认过啦，再读一遍就能看"
-                : "先认一认, 再写一写");
+                : "笔顺会一笔一笔写出来，跟着念笔名");
         gateHintView.setVisibility(View.VISIBLE);
         gateWordView.setText(word);
         // 两个字的话字号小一点, 免得顶出屏幕
-        gateWordView.setTextSize(Theme.sp(this, word.length() > 1 ? 66f : 88f));
+        gateWordView.setTextSize(Theme.sp(this, word.length() > 1 ? 84f : 108f));
+        showGateChrome(true);
         if (!alreadyShowing) {
             showHanziData(word);
         }
@@ -441,27 +485,28 @@ public class MainActivity extends Activity {
         gateStrokeView.setData(data);
         if (data == null || data.strokeCount() == 0) {
             gatePinyinView.setText("");
-            gateStrokeNamesView.setText("");
-            gateStrokeView.setVisibility(View.GONE);
+            gateToneView.setVisibility(View.GONE);
+            strokeChipsRow.removeAllViews();
+            strokeChipViews.clear();
+            gateStrokeCard.setVisibility(View.GONE);
+            strokeCountView.setText("这个字没有笔顺数据");
+            strokeCountView.setTextColor(Theme.DIM);
+            gateSentenceView.setText("");
             if (speakButton != null) {
                 speakButton.setVisibility(View.GONE);
             }
             return;
         }
-        gateStrokeView.setVisibility(View.VISIBLE);
-        gatePinyinView.setText(data.pinyin + "　" + HanziData.toneName(data.tone));
-        StringBuilder names = new StringBuilder();
-        names.append("共 ").append(data.strokeCount()).append(" 画：");
-        StringBuilder spoken = new StringBuilder();
-        for (int i = 0; i < data.strokeNames.length; i++) {
-            if (i > 0) {
-                names.append(' ');
-                spoken.append('，');   // 用逗号：TTS 会在每个笔画后停一下，小孩跟得上
-            }
-            names.append(data.strokeNames[i]);
-            spoken.append(data.strokeNames[i]);
+        gateStrokeCard.setVisibility(View.VISIBLE);
+        if (speakButton != null) {
+            speakButton.setVisibility(View.VISIBLE);
         }
-        gateStrokeNamesView.setText(names.toString());
+        gatePinyinView.setText(data.pinyin);
+        gateToneView.setVisibility(View.VISIBLE);
+        gateToneView.setText(HanziData.toneName(data.tone));
+        strokeCountView.setTextColor(Theme.TEXT_SOFT);
+        strokeCountView.setText("共 " + data.strokeCount() + " 画");
+        buildStrokeChips(data);
         // 依次念：引导语 → 造句引子 + 例句 → 鼓励，然后直接开始写（边写边念笔名）
         introPrompt = who() + "，今天我们要认的字是" + word + "，跟着我念三遍，" + word + "，" + word
                 + "，" + word + "。";
@@ -481,6 +526,7 @@ public class MainActivity extends Activity {
             return;
         }
         gateSentenceView.setText("");
+        gateSentenceView.setVisibility(View.GONE);
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -512,6 +558,7 @@ public class MainActivity extends Activity {
                                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                         }
                         gateSentenceView.setText(spannable);
+                        gateSentenceView.setVisibility(View.VISIBLE);
                         playIntro(word, sentence);
                     }
                 });
@@ -622,8 +669,12 @@ public class MainActivity extends Activity {
                 }
                 // 读音以服务端合成的豆包语音为主（童声），系统 TTS 只是兜底 ——
                 // 所以电视没有中文语音包也照样能按，不再把按钮禁掉
-                speakButton.setEnabled(true);
-                speakButton.setText("🔊 听读音");
+                if (speakButton != null) {
+                    speakButton.setEnabled(true);
+                }
+                if (speakLabel != null) {
+                    speakLabel.setText("听读音");
+                }
             }
         });
     }
@@ -745,17 +796,26 @@ public class MainActivity extends Activity {
         if (learnedButton == null) {
             return;
         }
+        if (gateWaitChip != null) {
+            boolean waiting = waitRemaining > 0 || broadcastPlaying;
+            gateWaitChip.setVisibility(waiting ? View.VISIBLE : View.GONE);
+            if (waiting && gateWaitText != null) {
+                gateWaitText.setText(waitRemaining > 0
+                        ? "还要等 " + waitRemaining + " 秒"
+                        : "等笔画念完");
+            }
+        }
         if (waitRemaining > 0 || broadcastPlaying) {
             learnedButton.setEnabled(false);
             learnedButton.setFocusable(false);
-            learnedButton.setText(waitRemaining > 0
-                    ? "我学会啦（还要等 " + waitRemaining + " 秒）"
-                    : "我学会啦（等笔画念完）");
+            learnedButton.setText("我学会啦，去闯关");
             // 等待中: 灰板 + 亮字(以前是灰字蓝底, 看不清)
             learnedButton.setBackground(candyButton(Theme.CARD, Theme.CARD_EDGE, Theme.NIGHT));
-            learnedButton.setTextColor(Theme.TEXT);
+            learnedButton.setTextColor(Theme.DIM);
+            learnedButton.setAlpha(0.75f);
             learnedButton.setTypeface(null, Typeface.NORMAL);
         } else {
+            learnedButton.setAlpha(1f);
             learnedButton.setEnabled(true);
             learnedButton.setFocusable(true);
             learnedButton.setText("我学会啦，去闯关");
@@ -767,25 +827,86 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 笔顺名的药丸行：第几画 + 名字，当前这一笔高亮 */
+    private void buildStrokeChips(HanziData data) {
+        strokeChipsRow.removeAllViews();
+        strokeChipViews.clear();
+        strokeTotal = data.strokeCount();
+        for (int i = 0; i < data.strokeNames.length; i++) {
+            TextView chip = Ui.text(this, (i + 1) + " " + data.strokeNames[i],
+                    12f, Theme.TEXT_SOFT, Gravity.CENTER);
+            chip.setPadding(Theme.px(this, 9f), Theme.px(this, 4f),
+                    Theme.px(this, 9f), Theme.px(this, 4f));
+            chip.setBackground(strokeChipBg(false));
+            LinearLayout.LayoutParams params = Ui.wrap();
+            params.rightMargin = Theme.px(this, 5f);
+            strokeChipsRow.addView(chip, params);
+            strokeChipViews.add(chip);
+        }
+        updateStrokeProgress(-1, null);
+    }
+
+    private Drawable strokeChipBg(boolean current) {
+        float radius = Theme.px(this, 7f);
+        if (current) {
+            return Theme.card(0x3D7FD1FF, 0x2A7FD1FF, 0x8C7FD1FF, radius, Theme.dip(this, 1.5f));
+        }
+        return Theme.card(0x0DFFFFFF, 0x0DFFFFFF, 0x2B7FA0E0, radius, Theme.dip(this, 1f));
+    }
+
+    /** 笔顺动画报到第几笔：更新「第 3 画 · 正在写「竖」」和高亮的药丸 */
+    private void updateStrokeProgress(int index, String name) {
+        if (strokeCountView != null) {
+            if (index < 0) {
+                strokeCountView.setText("共 " + strokeTotal + " 画");
+            } else {
+                strokeCountView.setText("第 " + (index + 1) + " 画 · 正在写「" + name + "」");
+            }
+        }
+        for (int i = 0; i < strokeChipViews.size(); i++) {
+            boolean current = i == index;
+            TextView chip = strokeChipViews.get(i);
+            chip.setBackground(strokeChipBg(current));
+            chip.setTextColor(current ? 0xFFE2F5FF : Theme.TEXT_SOFT);
+        }
+    }
+
     /** 软糖按钮底: 圆角和下沿厚度都跟着版面缩放, 不再写死 28f 像素 */
     private Drawable candyButton(int fromColor, int toColor, int edgeColor) {
         return Theme.candy(fromColor, toColor, edgeColor, Theme.px(this, 28), Theme.px(this, 6));
     }
 
-    /** 今天额度用完 / 还在休息间隔里: 用同一个版面显示原因 */
+    /** 今天额度用完 / 还在休息间隔里: 认字卡收起来, 单独一块显示原因 */
     private void showBlocked(String text) {
         if (gateSection == null) {
             return;
         }
-        gateTitleView.setText("现在还不能看");
-        gateHintView.setVisibility(View.GONE);
-        learnedButton.setVisibility(View.GONE);
-        gateWordView.setTextSize(text.length() > 16 ? Theme.sp(this, 44f) : Theme.sp(this, 56f));
-        gateWordView.setText(text);
+        showGateChrome(false);
+        blockedBodyView.setTextSize(Theme.sp(this, text.length() > 16 ? 21f : 28f));
+        blockedBodyView.setText(text);
         gateSection.setVisibility(View.VISIBLE);
         statusSection.setVisibility(View.GONE);
         showingBlocked = true;
         abortBroadcast();     // 提示页上不许还念着上一个字
+    }
+
+    /**
+     * 认字页三块（进度 / 笔顺 + 大字 / 底部按钮）的显隐。
+     * 看护页被"现在还不能看"顶掉时整块收起，只留原因。
+     */
+    private void showGateChrome(boolean gate) {
+        if (gateJourney != null) {
+            gateJourney.setVisibility(gate ? View.VISIBLE : View.GONE);
+        }
+        if (gateStudyMain != null) {
+            gateStudyMain.setVisibility(gate ? View.VISIBLE : View.GONE);
+        }
+        if (gateActions != null) {
+            gateActions.setVisibility(gate ? View.VISIBLE : View.GONE);
+        }
+        if (blockedSection != null) {
+            blockedSection.setVisibility(gate ? View.GONE : View.VISIBLE);
+        }
     }
 
     private void hideGate() {
@@ -914,11 +1035,10 @@ public class MainActivity extends Activity {
     }
 
     private View buildContentView() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(Theme.px(this, 80), Theme.px(this, 48),
-                Theme.px(this, 80), Theme.px(this, 48));
-        root.setBackgroundColor(Theme.NIGHT);
+        LinearLayout root = Ui.column(this);
+        int padH = Theme.px(this, 48f);
+        root.setPadding(padH, Theme.px(this, 27f), padH, Theme.px(this, 26f));
+        root.setBackground(Theme.screenBackground(this));
 
         root.addView(buildGateSection());
         root.addView(buildStatusSection());
@@ -928,124 +1048,59 @@ public class MainActivity extends Activity {
         return root;
     }
 
-    /** 认字页: 左边笔顺动画, 右边大字 + 拼音/声调 + 笔画名, 下面一个按钮 */
+    // ── 认字页（设计稿 S3） ────────────────────────────────────────
+
     private View buildGateSection() {
-        gateSection = new LinearLayout(this);
-        gateSection.setOrientation(LinearLayout.VERTICAL);
+        gateSection = Ui.column(this);
         gateSection.setGravity(Gravity.CENTER_HORIZONTAL);
         gateSection.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        gateTitleView = buildText("今天要认的字", Theme.sp(this, 26f), Theme.SKY, Gravity.CENTER);
-        gateSection.addView(gateTitleView);
+        LinearLayout bar = Ui.row(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.addView(Ui.brand(this, "今天的字"));
+        bar.addView(Ui.flex(this));
+        gateRemainingChip = Ui.chip(this, "今天还可以看 30:00", 1, GlyphView.CLOCK);
+        gateRemainingText = Ui.chipLabel(gateRemainingChip);
+        bar.addView(gateRemainingChip);
+        gateSection.addView(bar);
 
-        // 一行: [笔顺动画] [大字 / 拼音 / 笔画名 / 听读音]
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowParams.topMargin = Theme.px(this, 20);
-        row.setLayoutParams(rowParams);
+        LinearLayout.LayoutParams journeyParams = Ui.matchWidth();
+        journeyParams.topMargin = Theme.px(this, 10f);
+        gateJourney = Ui.journey(this, 0);
+        gateSection.addView(gateJourney, journeyParams);
 
-        gateStrokeView = new StrokeOrderView(this);
-        int panel = Theme.px(this, 170);
-        gateStrokeView.setLayoutParams(new LinearLayout.LayoutParams(panel, panel));
-        // 每开始写一笔就念一下笔名（横/撇/竖…）—— 音频走服务端 TTS，
-        // 按"名字"缓存，二十来个笔名只合成一次，以后都是本地文件复用
-        gateStrokeView.setListener(new StrokeOrderView.Listener() {
-            @Override
-            public void onStrokeStart(int index, String name) {
-                speakStrokeName(name);
-            }
+        LinearLayout study = Ui.row(this);
+        gateStudyMain = study;
+        LinearLayout.LayoutParams studyParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        studyParams.topMargin = Theme.px(this, 12f);
+        gateSection.addView(study, studyParams);
+        study.addView(buildStrokeCard());
+        study.addView(buildCharCard());
 
-            @Override
-            public void onFinished() {
-                // 三遍写完了才念最后那句（"你认识这个字了吗…解锁今天的电视额度哦"）；
-                // 那句念完（或根本没配音）才算播报结束, 按钮才交给倒计时
-                playSequence(new String[]{encourage()}, 0, new Runnable() {
-                    @Override
-                    public void run() {
-                        finishBroadcast();
-                    }
-                });
-            }
-        });
-        row.addView(gateStrokeView);
-
-        LinearLayout column = new LinearLayout(this);
-        column.setOrientation(LinearLayout.VERTICAL);
-        column.setGravity(Gravity.CENTER_HORIZONTAL);
-        column.setPadding(Theme.px(this, 40), 0, 0, 0);
-        // 右列给固定宽度：父行是 WRAP_CONTENT，weight 在这种父容器里分不到宽度，
-        // 结果拼音/笔画名被挤成两行；固定 640dp 才稳
-        row.addView(column, new LinearLayout.LayoutParams(
-                Theme.px(this, 640), ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        gateWordView = buildText("", Theme.sp(this, 84f), Theme.TEXT, Gravity.CENTER);
-        // 让字按字体自然比例渲染：去掉额外行距、限定单行，别被布局压扁
-        gateWordView.setIncludeFontPadding(false);
-        gateWordView.setSingleLine(true);
-        column.addView(gateWordView);
-
-        gatePinyinView = buildText("", Theme.sp(this, 24f), Theme.SKY, Gravity.CENTER);
-        gatePinyinView.setPadding(0, Theme.px(this, 8), 0, Theme.px(this, 8));
-        column.addView(gatePinyinView);
-
-        gateStrokeNamesView = buildText("", Theme.sp(this, 18f), Theme.TEXT_SOFT, Gravity.CENTER);
-        column.addView(gateStrokeNamesView);
-
-        gateSentenceView = buildText("", Theme.sp(this, 22f), Theme.LEMON, Gravity.CENTER);
-        gateSentenceView.setPadding(0, Theme.px(this, 10), 0, 0);
-
-        speakButton = new Button(this);
-        speakButton.setText("🔊 听读音");
-        speakButton.setTextSize(Theme.sp(this, 18f));
-        speakButton.setTextColor(Theme.TEXT);
-        speakButton.setBackground(candyButton(Theme.CARD, Theme.CARD_EDGE, Theme.NIGHT));
-        speakButton.setAllCaps(false);
-        speakButton.setFocusable(true);
-        speakButton.setEnabled(true);   // 读音走服务端，不依赖系统语音包
-        speakButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                speakWord();
-            }
-        });
-        LinearLayout.LayoutParams speakParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        speakParams.topMargin = Theme.px(this, 8);
-        speakButton.setLayoutParams(speakParams);
-        column.addView(speakButton);
-
-        // 笔顺 + 大字这块包进一块大圆角卡片, 底下垫 NIGHT 让卡片在深色页面上有厚度
-        LinearLayout gateCard = new LinearLayout(this);
-        gateCard.setOrientation(LinearLayout.VERTICAL);
-        gateCard.setGravity(Gravity.CENTER_HORIZONTAL);
-        gateCard.setBackground(Theme.card(Theme.CARD, Theme.NIGHT, Theme.CARD_EDGE,
-                Theme.px(this, 40), Theme.px(this, 2)));
-        gateCard.setPadding(Theme.px(this, 32), Theme.px(this, 24),
-                Theme.px(this, 32), Theme.px(this, 24));
-        gateCard.addView(row);
-        gateSection.addView(gateCard);
-
-        // 例句单独占一整行（不塞在右边那一列里，否则长句子会被截断）
-        gateSection.addView(gateSentenceView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        gateHintView = buildText("先认一认, 再写一写", Theme.sp(this, 20f), Theme.TEXT_SOFT, Gravity.CENTER);
-        gateHintView.setPadding(0, Theme.px(this, 10), 0, 0);
-        gateSection.addView(gateHintView);
+        // 底部行动条：我学会啦 + 倒计时 + 说明
+        LinearLayout actions = Ui.row(this);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        actions.setBackground(Theme.card(0x10FFFFFF, 0x06FFFFFF, 0x2B7FA0E0,
+                Theme.px(this, 18f), Theme.dip(this, 1f)));
+        actions.setPadding(Theme.px(this, 14f), Theme.px(this, 9f),
+                Theme.px(this, 16f), Theme.px(this, 9f));
+        LinearLayout.LayoutParams actionsParams = Ui.matchWidth();
+        actionsParams.topMargin = Theme.px(this, 12f);
+        gateSection.addView(actions, actionsParams);
+        gateActions = actions;
 
         learnedButton = new Button(this);
-        learnedButton.setText("我学会啦，去闯关");
-        learnedButton.setTextSize(Theme.sp(this, 28f));
-        learnedButton.setTextColor(Theme.TEXT);
-        learnedButton.setBackground(candyButton(Theme.MINT_DEEP, Theme.MINT, Theme.CARD_EDGE));
         learnedButton.setAllCaps(false);
+        learnedButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 17f));
+        learnedButton.setTextColor(Theme.TEXT);
+        learnedButton.setText("我学会啦，去闯关");
+        learnedButton.setIncludeFontPadding(false);
         learnedButton.setFocusable(true);
-        learnedButton.setPadding(Theme.px(this, 48), Theme.px(this, 24),
-                Theme.px(this, 48), Theme.px(this, 24));
+        learnedButton.setPadding(Theme.px(this, 23f), Theme.px(this, 11f),
+                Theme.px(this, 23f), Theme.px(this, 11f));
+        learnedButton.setBackground(candyButton(Theme.MINT_DEEP, Theme.MINT, Theme.CARD_EDGE));
         learnedButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
@@ -1060,55 +1115,381 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        buttonParams.topMargin = Theme.px(this, 14);
-        // 按钮 + 指读那只站成一排: 吉祥物的图底和页面同为 NIGHT, 贴上去不会露出方框
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
-        actions.setLayoutParams(buttonParams);
-        actions.addView(learnedButton, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        actions.addView(Mascot.newView(this, Mascot.READ, Theme.px(this, 150)));
-        gateSection.addView(actions);
+        actions.addView(learnedButton);
 
-        gateFooter = buildText("", Theme.sp(this, 22f), Theme.DIM, Gravity.CENTER);
-        gateFooter.setPadding(0, Theme.px(this, 12), 0, 0);
-        gateSection.addView(gateFooter);
+        gateWaitChip = Ui.chip(this, "还要等 39 秒", 2, GlyphView.CLOCK);
+        gateWaitText = Ui.chipLabel(gateWaitChip);
+        LinearLayout.LayoutParams waitParams = Ui.wrap();
+        waitParams.leftMargin = Theme.px(this, 12f);
+        actions.addView(gateWaitChip, waitParams);
+
+        gateFooter = Ui.text(this, "", 11.5f, Theme.DIM, Gravity.END);
+        LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        footerParams.leftMargin = Theme.px(this, 12f);
+        actions.addView(gateFooter, footerParams);
+
+        gateSection.addView(buildBlockedSection());
         return gateSection;
     }
 
-    /** 状态页(只读) */
+    /** 左边：米字格 + 笔顺动画 + 「第 3 画」 + 重播按钮 */
+    private View buildStrokeCard() {
+        LinearLayout card = Ui.column(this);
+        card.setGravity(Gravity.CENTER);
+        card.setBackground(Theme.softCard(this, Theme.px(this, 20f)));
+        card.setPadding(Theme.px(this, 14f), Theme.px(this, 14f),
+                Theme.px(this, 14f), Theme.px(this, 12f));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                Theme.px(this, 280f), ViewGroup.LayoutParams.MATCH_PARENT);
+        params.rightMargin = Theme.px(this, 14f);
+        card.setLayoutParams(params);
+        gateStrokeCard = card;
+
+        android.widget.FrameLayout gridFrame = new android.widget.FrameLayout(this);
+        LinearLayout.LayoutParams gridParams = new LinearLayout.LayoutParams(
+                Theme.px(this, 210f), Theme.px(this, 210f));
+        gridParams.topMargin = Theme.px(this, 2f);
+        card.addView(gridFrame, gridParams);
+
+        miGrid = new MiGridView(this);
+        gridFrame.addView(miGrid, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        gateStrokeView = new StrokeOrderView(this);
+        gridFrame.addView(gateStrokeView, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // 每开始写一笔就念一下笔名（横/撇/竖…）—— 音频走服务端 TTS，
+        // 按"名字"缓存，二十来个笔名只合成一次，以后都是本地文件复用
+        gateStrokeView.setListener(new StrokeOrderView.Listener() {
+            @Override
+            public void onStrokeStart(int index, String name) {
+                Log.i(Config.TAG, "笔顺: 第 " + (index + 1) + " 画 " + name);
+                updateStrokeProgress(index, name);
+                speakStrokeName(name);
+            }
+
+            @Override
+            public void onFinished() {
+                updateStrokeProgress(-1, null);
+                // 三遍写完了才念最后那句（"你认识这个字了吗…解锁今天的电视额度哦"）；
+                // 那句念完（或根本没配音）才算播报结束, 按钮才交给倒计时
+                playSequence(new String[]{encourage()}, 0, new Runnable() {
+                    @Override
+                    public void run() {
+                        finishBroadcast();
+                    }
+                });
+            }
+        });
+
+        strokeCountView = Ui.text(this, "共 5 画", 12f, Theme.TEXT_SOFT, Gravity.CENTER);
+        LinearLayout.LayoutParams countParams = Ui.wrap();
+        countParams.topMargin = Theme.px(this, 6f);
+        card.addView(strokeCountView, countParams);
+
+        LinearLayout replay = pill("再看一遍笔顺", GlyphView.PLAY, Theme.TEXT_SKY);
+        replay.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                if (gateStrokeView != null && gateStrokeView.hasStrokes()) {
+                    gateStrokeView.start();
+                }
+            }
+        });
+        LinearLayout.LayoutParams replayParams = Ui.wrap();
+        replayParams.topMargin = Theme.px(this, 8f);
+        card.addView(replay, replayParams);
+        return card;
+    }
+
+    /** 右边：大字 + 拼音/声调 + 听读音 + 笔顺名 + 例句 */
+    private View buildCharCard() {
+        LinearLayout card = Ui.column(this);
+        card.setBackground(Theme.softCard(this, Theme.px(this, 20f)));
+        card.setPadding(Theme.px(this, 14f), Theme.px(this, 10f),
+                Theme.px(this, 18f), Theme.px(this, 12f));
+        card.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+
+        LinearLayout charRow = Ui.row(this);
+        charRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams charRowParams = Ui.matchWidth();
+        card.addView(charRow, charRowParams);
+
+        gateWordView = Ui.text(this, "", 108f, Theme.TEXT, Gravity.CENTER);
+        // 让字按字体自然比例渲染：去掉额外行距、限定单行，别被布局压扁
+        gateWordView.setIncludeFontPadding(false);
+        gateWordView.setSingleLine(true);
+        LinearLayout.LayoutParams wordParams = new LinearLayout.LayoutParams(
+                Theme.px(this, 150f), ViewGroup.LayoutParams.WRAP_CONTENT);
+        charRow.addView(gateWordView, wordParams);
+
+        LinearLayout meta = Ui.column(this);
+        meta.setGravity(Gravity.START);
+        LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        metaParams.leftMargin = Theme.px(this, 14f);
+        charRow.addView(meta, metaParams);
+
+        LinearLayout pinyinRow = Ui.row(this);
+        pinyinRow.setGravity(Gravity.CENTER_VERTICAL);
+        gatePinyinView = Ui.strong(this, "", 26f, Theme.SKY, Gravity.CENTER_VERTICAL);
+        pinyinRow.addView(gatePinyinView);
+
+        gateToneView = Ui.strong(this, "", 11f, Theme.INK, Gravity.CENTER);
+        gateToneView.setSingleLine(true);
+        gateToneView.setBackground(Theme.card(Theme.LEMON, Theme.LEMON, 0,
+                Theme.px(this, 12f), 0));
+        gateToneView.setPadding(Theme.px(this, 7f), Theme.px(this, 3f),
+                Theme.px(this, 7f), Theme.px(this, 3f));
+        LinearLayout.LayoutParams toneParams = Ui.wrap();
+        toneParams.leftMargin = Theme.px(this, 7f);
+        pinyinRow.addView(gateToneView, toneParams);
+        meta.addView(pinyinRow);
+
+        LinearLayout speakPill = pill("听读音", GlyphView.SPEAKER, Theme.TEXT_SKY);
+        speakPill.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                speakWord();
+            }
+        });
+        LinearLayout.LayoutParams speakParams = Ui.wrap();
+        speakParams.topMargin = Theme.px(this, 8f);
+        meta.addView(speakPill, speakParams);
+        speakButton = speakPill;
+        speakLabel = (TextView) speakPill.getChildAt(speakPill.getChildCount() - 1);
+
+        TextView strokeLabel = Ui.text(this, "笔顺", 12f, Theme.DIM, Gravity.START);
+        LinearLayout.LayoutParams strokeLabelParams = Ui.matchWidth();
+        strokeLabelParams.topMargin = Theme.px(this, 6f);
+        card.addView(strokeLabel, strokeLabelParams);
+
+        strokeChipsRow = Ui.row(this);
+        android.widget.HorizontalScrollView chipsScroll =
+                new android.widget.HorizontalScrollView(this);
+        chipsScroll.setHorizontalScrollBarEnabled(false);
+        chipsScroll.addView(strokeChipsRow);
+        LinearLayout.LayoutParams chipsParams = Ui.matchWidth();
+        chipsParams.topMargin = Theme.px(this, 5f);
+        card.addView(chipsScroll, chipsParams);
+
+        card.addView(Ui.flex(this));
+
+        gateSentenceView = Ui.text(this, "", 16f, Theme.TEXT_LEMON, Gravity.CENTER_VERTICAL);
+        gateSentenceView.setBackground(Theme.card(0x14FFD166, 0x0CFFD166, 0x33FFD166,
+                Theme.px(this, 12f), Theme.dip(this, 1f)));
+        gateSentenceView.setPadding(Theme.px(this, 12f), Theme.px(this, 7f),
+                Theme.px(this, 12f), Theme.px(this, 7f));
+        LinearLayout.LayoutParams sentenceParams = Ui.matchWidth();
+        sentenceParams.topMargin = Theme.px(this, 8f);
+        gateSentenceView.setVisibility(View.GONE);
+        card.addView(gateSentenceView, sentenceParams);
+
+        gateHintView = Ui.text(this, "先认一认, 再写一写", 11f, Theme.DIM, Gravity.START);
+        LinearLayout.LayoutParams hintParams = Ui.matchWidth();
+        hintParams.topMargin = Theme.px(this, 6f);
+        card.addView(gateHintView, hintParams);
+        return card;
+    }
+
+    /** 「不能看」那一页：原因单独成块，不跟认字卡混着显示 */
+    private View buildBlockedSection() {
+        blockedSection = Ui.column(this);
+        blockedSection.setGravity(Gravity.CENTER);
+        blockedSection.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        blockedSection.setVisibility(View.GONE);
+
+        gateTitleView = Ui.eyebrow(this, "现在还不能看");
+        blockedSection.addView(gateTitleView);
+
+        blockedBodyView = Ui.strong(this, "", 26f, Theme.TEXT, Gravity.CENTER);
+        blockedBodyView.setLineSpacing(Theme.px(this, 8f), 1f);
+        LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
+                Theme.px(this, 620f), ViewGroup.LayoutParams.WRAP_CONTENT);
+        bodyParams.topMargin = Theme.px(this, 12f);
+        blockedSection.addView(blockedBodyView, bodyParams);
+
+        blockedHintView = Ui.text(this, "家长可以在手机上解锁，或者等倒计时结束自动关机",
+                11.5f, Theme.DIM, Gravity.CENTER);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                Theme.px(this, 620f), ViewGroup.LayoutParams.WRAP_CONTENT);
+        hintParams.topMargin = Theme.px(this, 10f);
+        blockedSection.addView(blockedHintView, hintParams);
+        return blockedSection;
+    }
+
+    /** 小胶囊按钮：图标 + 文字，能用遥控器聚焦 */
+    private LinearLayout pill(String label, int glyphKind, int color) {
+        LinearLayout pill = Ui.row(this);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setFocusable(true);
+        pill.setClickable(true);
+        pill.setPadding(Theme.px(this, 12f), Theme.px(this, 6f),
+                Theme.px(this, 13f), Theme.px(this, 6f));
+
+        float radius = Theme.px(this, 13f);
+        Drawable idle = Theme.card(0x0DFFFFFF, 0x0DFFFFFF, 0x2B7FA0E0, radius,
+                Theme.dip(this, 1f));
+        Drawable hot = Theme.card(0x339ADCFF, 0x1F9ADCFF, Theme.LEMON, radius,
+                Theme.dip(this, 2f));
+        Ui.attachFocus(pill, idle, hot, true);
+
+        GlyphView glyph = new GlyphView(this, glyphKind, color);
+        LinearLayout.LayoutParams glyphParams = new LinearLayout.LayoutParams(
+                Theme.px(this, 11f), Theme.px(this, 11f));
+        glyphParams.rightMargin = Theme.px(this, 5f);
+        pill.addView(glyph, glyphParams);
+        pill.addView(Ui.text(this, label, 12.5f, color, Gravity.CENTER_VERTICAL));
+        return pill;
+    }
+
+    // ── 状态页（设计稿 S10） ──────────────────────────────────────
+
     private View buildStatusSection() {
-        statusSection = new LinearLayout(this);
-        statusSection.setOrientation(LinearLayout.VERTICAL);
+        statusSection = Ui.column(this);
         statusSection.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        statusSection.addView(buildText("电视看护", Theme.sp(this, 22f), Theme.SKY, Gravity.START));
+        statusSection.addView(Ui.topbar(this, "电视看护"));
 
-        reminderView = buildText("", Theme.sp(this, 46f), Theme.TEXT, Gravity.START);
-        statusSection.addView(reminderView);
+        LinearLayout head = Ui.row(this);
+        head.setGravity(Gravity.BOTTOM);
+        LinearLayout.LayoutParams headParams = Ui.matchWidth();
+        headParams.topMargin = Theme.px(this, 12f);
+        statusSection.addView(head, headParams);
 
-        limitsView = buildText("", Theme.sp(this, 24f), Theme.TEXT_SOFT, Gravity.START);
-        statusSection.addView(limitsView);
+        reminderView = Ui.strong(this, "", 30f, Theme.TEXT, Gravity.START);
+        head.addView(reminderView, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        detailView = buildText("", Theme.sp(this, 20f), Theme.DIM, Gravity.START);
-        statusSection.addView(detailView);
+        statusToneChip = Ui.chip(this, "很充裕", 1, GlyphView.CHECK);
+        statusToneText = Ui.chipLabel(statusToneChip);
+        head.addView(statusToneChip);
 
-        statusSection.addView(buildText("", Theme.sp(this, 12f), Theme.DIM, Gravity.START));
-        statusSection.addView(buildText("时间只能由家长手机上的「电视看护」修改", Theme.sp(this, 20f), Theme.DIM,
-                Gravity.START));
+        LinearLayout metrics = Ui.row(this);
+        LinearLayout.LayoutParams metricsParams = Ui.matchWidth();
+        metricsParams.topMargin = Theme.px(this, 12f);
+        statusSection.addView(metrics, metricsParams);
 
-        // 探头那只趴在右下角: 图底和页面同为 NIGHT, 直接贴不露方框
-        LinearLayout statusMascot = new LinearLayout(this);
-        statusMascot.setOrientation(LinearLayout.HORIZONTAL);
-        statusMascot.setGravity(Gravity.END | Gravity.BOTTOM);
-        statusMascot.addView(Mascot.newView(this, Mascot.PEAK, Theme.px(this, 130)));
-        statusSection.addView(statusMascot, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        metrics.addView(metricCard("单次上限", Theme.MINT, metricSessionView = valueView(Theme.MINT),
+                false), metricParams(0));
+        metrics.addView(metricCard("每日上限", Theme.LEMON, metricDailyView = valueView(Theme.LEMON),
+                false), metricParams(1));
+
+        metricUsedView = valueView(Theme.SKY);
+        LinearLayout usedCard = metricCard("今日已用", Theme.SKY, metricUsedView, true);
+        metrics.addView(usedCard, metricParams(2));
+
+        LinearLayout rows = Ui.column(this);
+        rows.setBackground(Theme.card(0x08FFFFFF, 0x04FFFFFF, 0x2B7FA0E0,
+                Theme.px(this, 16f), Theme.dip(this, 1f)));
+        rows.setPadding(Theme.px(this, 18f), Theme.px(this, 4f),
+                Theme.px(this, 18f), Theme.px(this, 4f));
+        LinearLayout.LayoutParams rowsParams = Ui.matchWidth();
+        rowsParams.topMargin = Theme.px(this, 12f);
+        statusSection.addView(rows, rowsParams);
+
+        rowScreenView = valueView(Theme.TEXT_SOFT);
+        addStatusRow(rows, "屏幕", rowScreenView, true);
+        rowWordView = valueView(Theme.TEXT_SOFT);
+        addStatusRow(rows, "今天的字", rowWordView, true);
+        rowStartupView = valueView(Theme.TEXT_SOFT);
+        addStatusRow(rows, "唤醒启动项", rowStartupView, true);
+        rowQuietView = valueView(Theme.TEXT_SOFT);
+        addStatusRow(rows, "禁看时段", rowQuietView, true);
+        rowCooldownView = valueView(Theme.TEXT_SOFT);
+        addStatusRow(rows, "休息间隔", rowCooldownView, true);
+        rowVoiceView = valueView(Theme.TEXT_SOFT);
+        addStatusRow(rows, "读音", rowVoiceView, false);
+
+        statusSection.addView(Ui.flex(this));
+
+        LinearLayout foot = Ui.row(this);
+        foot.setGravity(Gravity.CENTER_VERTICAL);
+        foot.addView(Ui.text(this, "时间只能由家长手机上的「电视看护」修改",
+                11f, Theme.DIM, Gravity.START));
+        foot.addView(Ui.flex(this));
+        foot.addView(Ui.text(this, "状态每 3 秒刷新 · 只读页面", 11f, Theme.DIM, Gravity.END));
+        statusSection.addView(foot);
         return statusSection;
+    }
+
+    private LinearLayout.LayoutParams metricParams(int index) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        if (index > 0) {
+            params.leftMargin = Theme.px(this, 12f);
+        }
+        return params;
+    }
+
+    private TextView valueView(int color) {
+        TextView view = Ui.strong(this, "—", 26f, color, Gravity.START);
+        view.setIncludeFontPadding(false);
+        return view;
+    }
+
+    private LinearLayout metricCard(String label, int tone, TextView value, boolean withBar) {
+        LinearLayout card = Ui.column(this);
+        card.setBackground(Theme.card(0x10FFFFFF, 0x06FFFFFF, 0x2B7FA0E0,
+                Theme.px(this, 16f), Theme.dip(this, 1f)));
+        card.setPadding(Theme.px(this, 16f), Theme.px(this, 10f),
+                Theme.px(this, 16f), Theme.px(this, 11f));
+
+        LinearLayout title = Ui.row(this);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        GlyphView glyph = new GlyphView(this, withBar ? GlyphView.PLAY : GlyphView.CLOCK, tone);
+        LinearLayout.LayoutParams glyphParams = new LinearLayout.LayoutParams(
+                Theme.px(this, 10f), Theme.px(this, 10f));
+        glyphParams.rightMargin = Theme.px(this, 4f);
+        title.addView(glyph, glyphParams);
+        title.addView(Ui.text(this, label, 11f, Theme.DIM, Gravity.CENTER_VERTICAL));
+        card.addView(title);
+
+        LinearLayout.LayoutParams valueParams = Ui.wrap();
+        valueParams.topMargin = Theme.px(this, 3f);
+        card.addView(value, valueParams);
+
+        if (withBar) {
+            usageBarTrack = new View(this);
+            usageBarTrack.setBackground(Theme.card(0x14FFFFFF, 0x14FFFFFF, 0,
+                    Theme.px(this, 4f), 0));
+            LinearLayout barRow = Ui.row(this);
+            LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Theme.px(this, 4f));
+            barParams.topMargin = Theme.px(this, 6f);
+            card.addView(barRow, barParams);
+
+            usageBarFill = new View(this);
+            usageBarFill.setBackground(Theme.card(Theme.MINT, Theme.LEMON, 0,
+                    Theme.px(this, 4f), 0));
+            barRow.addView(usageBarFill, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0.5f));
+            View rest = new View(this);
+            barRow.addView(rest, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0.5f));
+            usageBarTrack = rest;
+        }
+        return card;
+    }
+
+    private void addStatusRow(LinearLayout parent, String label, TextView value, boolean divider) {
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Theme.px(this, 6f), 0, Theme.px(this, 6f));
+        row.addView(Ui.text(this, label, 12f, Theme.DIM, Gravity.START));
+        row.addView(Ui.flex(this));
+        row.addView(value);
+        parent.addView(row);
+        if (divider) {
+            View line = new View(this);
+            line.setBackgroundColor(Theme.LINE);
+            parent.addView(line, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Theme.dip(this, 1f)));
+        }
     }
 
     private TextView buildText(String text, float sizeSp, int color, int gravity) {
@@ -1146,6 +1527,7 @@ public class MainActivity extends Activity {
                 && !String.valueOf(gateWordView.getText()).equals(StudyWords.today(this))) {
             showGate();
         }
+
         long remaining = DailyUsage.remainingMs(this);
         String remainingText = remaining < 0
                 ? "今天不限时"
@@ -1154,26 +1536,104 @@ public class MainActivity extends Activity {
                 Config.WATCHER_NAME, remainingText);
         reminderView.setText(headline);
         reminderView.setTextColor(remainingColor(remaining));
-        gateFooter.setText(String.format(Locale.getDefault(),
-                "认完这个字就能看 · %s · 单次 %s",
-                remainingText, Formats.duration(Prefs.limitMinutes(this) * 60_000L)));
 
-        limitsView.setText(String.format(Locale.getDefault(),
-                "单次 %s · 每日 %s · 今日已用 %s",
-                Formats.duration(Prefs.limitMinutes(this) * 60_000L),
-                DailyUsage.limitText(this),
-                Formats.duration(DailyUsage.usedMs(this))));
+        if (gateRemainingText != null) {
+            gateRemainingText.setText(remainingText);
+        }
+        gateFooter.setText(String.format(Locale.getDefault(),
+                "认完这个字就能看 · 单次 %s",
+                Formats.duration(Prefs.limitMinutes(this) * 60_000L)));
+
+        // ── 状态页的指标卡 / 明细 ──
+        long session = Prefs.limitMinutes(this) * 60_000L;
+        long daily = DailyUsage.limitMinutes(this) * 60_000L;
+        long used = DailyUsage.usedMs(this);
+        if (metricSessionView != null) {
+            metricSessionView.setText(Formats.duration(session));
+        }
+        if (metricDailyView != null) {
+            metricDailyView.setText(daily <= 0 ? "不限" : Formats.duration(daily));
+        }
+        if (metricUsedView != null) {
+            metricUsedView.setText(Formats.duration(used));
+        }
+        if (usageBarFill != null) {
+            float ratio = daily <= 0 ? 0f : Math.min(1f, used / (float) daily);
+            LinearLayout.LayoutParams fillParams =
+                    (LinearLayout.LayoutParams) usageBarFill.getLayoutParams();
+            fillParams.weight = Math.max(0.002f, ratio);
+            usageBarFill.setLayoutParams(fillParams);
+            LinearLayout barRow = (LinearLayout) usageBarFill.getParent();
+            if (barRow != null && barRow.getChildCount() > 1) {
+                View rest = barRow.getChildAt(1);
+                LinearLayout.LayoutParams restParams =
+                        (LinearLayout.LayoutParams) rest.getLayoutParams();
+                restParams.weight = Math.max(0.002f, 1f - ratio);
+                rest.setLayoutParams(restParams);
+            }
+        }
+
+        if (statusToneText != null) {
+            String tone;
+            int color;
+            int bg;
+            int edge;
+            if (remaining < 0) {
+                tone = "不限时";
+                color = Theme.TEXT_MINT;
+                bg = 0x1A3FD06A;
+                edge = 0x573FD06A;
+            } else if (remaining <= 0) {
+                tone = "用完了";
+                color = Theme.TEXT_CORAL;
+                bg = 0x1AFF8E86;
+                edge = 0x57FF8E86;
+            } else if (remaining <= RUNNING_OUT_MS) {
+                tone = "快用完了";
+                color = Theme.TEXT_LEMON;
+                bg = 0x1AFFD166;
+                edge = 0x57FFD166;
+            } else {
+                tone = "很充裕";
+                color = Theme.TEXT_MINT;
+                bg = 0x1A3FD06A;
+                edge = 0x573FD06A;
+            }
+            statusToneText.setText(tone);
+            statusToneText.setTextColor(color);
+            statusToneChip.setBackground(Theme.card(bg, bg, edge,
+                    Theme.px(this, 30f), Theme.dip(this, 1f)));
+        }
 
         PowerManager powerManager = getSystemService(PowerManager.class);
         boolean isInteractive = powerManager != null && powerManager.isInteractive();
-        String state = launchedByResume ? "正在等待网络并启动哔哩哔哩…" : Prefs.status(this);
-        detailView.setText(String.format(Locale.getDefault(),
-                "屏幕: %s\n状态: %s\n今天的字: %s（认完: %s）\n唤醒启动项: %s（每天 0 点自动重置）",
-                isInteractive ? "亮屏" : "待机",
-                state,
-                StudyWords.today(this),
-                StudyWords.learnedToday(this) ? "是" : "还没有",
-                StartupSource.isUs(this) ? "电视看护 ✓" : "不是看护"));
+        if (rowScreenView != null) {
+            rowScreenView.setText(isInteractive ? "亮屏" : "待机");
+            rowScreenView.setTextColor(isInteractive ? Theme.MINT : Theme.DIM);
+        }
+        if (rowWordView != null) {
+            rowWordView.setText(StudyWords.today(this)
+                    + (StudyWords.learnedToday(this) ? " · 已认完" : " · 还没认"));
+            rowWordView.setTextColor(StudyWords.learnedToday(this) ? Theme.MINT : Theme.TEXT_SOFT);
+        }
+        if (rowStartupView != null) {
+            rowStartupView.setText(StartupSource.isUs(this) ? "电视看护 ✓" : "不是看护");
+            rowStartupView.setTextColor(StartupSource.isUs(this) ? Theme.MINT : Theme.CORAL);
+        }
+        if (rowQuietView != null) {
+            rowQuietView.setText("上学 " + QuietHours.schoolText(this)
+                    + " · 睡觉 " + QuietHours.nightText(this));
+        }
+        if (rowCooldownView != null) {
+            int cooldown = Prefs.cooldownMinutes(this);
+            rowCooldownView.setText(cooldown <= 0 ? "不限" : "每轮看完休息 " + cooldown + " 分钟");
+        }
+        if (rowVoiceView != null) {
+            String voice = HanziVoice.lastStatus();
+            boolean ok = "正常".equals(voice) || "还没用过".equals(voice);
+            rowVoiceView.setText(voice + " · 缓存 " + HanziVoice.cachedCount(this) + " 条");
+            rowVoiceView.setTextColor(ok ? Theme.TEXT_SOFT : Theme.CORAL);
+        }
     }
 
     private static int remainingColor(long remainingMs) {
