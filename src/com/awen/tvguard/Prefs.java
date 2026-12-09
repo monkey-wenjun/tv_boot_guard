@@ -295,6 +295,36 @@ final class Prefs {
     }
 
     /** 云端配置服务的地址(空 = 不用云端) */
+    /** 已经认过的字（空格分隔，最多留 80 个，新的在后） */
+    static String learnedWords(Context context) {
+        return prefs(context).getString("learned_words", "");
+    }
+
+    static void appendLearnedWord(Context context, String word) {
+        if (word == null || word.trim().isEmpty()) {
+            return;
+        }
+        String value = word.trim().length() > 1 ? word.trim().substring(0, 1) : word.trim();
+        java.util.List<String> list = new java.util.ArrayList<>();
+        for (String part : learnedWords(context).split("\\s+")) {
+            if (!part.isEmpty() && !part.equals(value) && !list.contains(part)) {
+                list.add(part);
+            }
+        }
+        list.add(value);
+        while (list.size() > 80) {
+            list.remove(0);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String part : list) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            sb.append(part);
+        }
+        prefs(context).edit().putString("learned_words", sb.toString()).apply();
+    }
+
     /** 孩子怎么称呼：家长在配置里填的优先，没填用 {@link Config#DEFAULT_WATCHER_NAME} */
     static String childName(Context context) {
         String name = prefs(context).getString("child_name", "");

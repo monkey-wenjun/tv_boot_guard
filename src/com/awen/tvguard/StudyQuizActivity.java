@@ -23,10 +23,14 @@ import java.util.Random;
 /**
  * 认字闯关：认完、写完，再考三题，看看"到底认不认识"。
  *
- * 两道维度来回换：
+ * 三道题各考一个方向，不重复：
  *   ① 听音选字（童声念这个字 → 在 4 个字里挑）
  *   ② 看字选拼音（大字 → 在 4 个拼音里挑，专考声调）
- *   ③ 再听音选字（换一批干扰字，防"看着像就蒙"）
+ *   ③ 看拼音选字（给拼音 → 在 4 个字里挑，反向认读）
+ *
+ * ①③ 的干扰项优先从"孩子已经认过的字"里挑（Prefs.learnedWords），
+ * 历史不够时用最近这些天的轮换字补（StudyWords.recentWords），
+ * 不拿一堆从没见过的字来凑数。
  *
  * 遥控器只用 左右 + OK：4 个选项横向排，选中高亮，OK 判定。
  * 3 题里**首次就答对 ≥ 2 题**才算过 → 回传 RESULT_OK 放行；否则换一批题重来。
@@ -255,7 +259,14 @@ public class StudyQuizActivity extends Activity {
 
         List<String> options;
         String correct;
-        if (index == 1 && data != null && !data.pinyin.isEmpty()) {
+        if (index == 2 && data != null && !data.pinyin.isEmpty()) {
+            // ③ 看拼音选字：给拼音挑汉字，和①的"听音选字"不是同一个方向，
+            // 不再是"同一道题听两遍"（机主 2026-12-10 反馈）
+            promptView.setText("「" + data.pinyin + "」是哪个字？");
+            speak("看拼音，选出正确的字");
+            correct = word;
+            options = charOptions(word);
+        } else if (index == 1 && data != null && !data.pinyin.isEmpty()) {
             // ② 看字选拼音：干扰项是同一个音节的其它声调
             promptView.setText("「" + word + "」　" + PROMPT_PINYIN);
             speak(who() + "，" + PROMPT_PINYIN);
@@ -270,14 +281,7 @@ public class StudyQuizActivity extends Activity {
             // 题面念出来（含孩子的名字）：听"千"→ 在 4 个字里挑出"千"
             speak(who() + (index == 0 ? SAY_PICK : SAY_PICK_AGAIN) + word + "字");
             correct = word;
-            options = new ArrayList<>();
-            options.add(word);
-            while (options.size() < 4) {
-                char c = POOL.charAt(random.nextInt(POOL.length()));
-                if (!options.contains(String.valueOf(c))) {
-                    options.add(String.valueOf(c));
-                }
-            }
+            options = charOptions(word);
         }
         Collections.shuffle(options, random);
         for (final String option : options) {
@@ -293,6 +297,48 @@ public class StudyQuizActivity extends Activity {
                 }
             });
         }
+    }
+
+    /**
+     * 汉字选项：正确答案 + 3 个"已经认过的字"当干扰项。
+     * 历史不够（刚开始用）才退回常用字池，不让孩子第一次就面对一堆没见过的字。
+     */
+    private List<String> charOptions(String correct) {
+        List<String> out = new ArrayList<>();
+        out.add(correct);
+        List<String> pool = new ArrayList<>();
+        for (String part : Prefs.learnedWords(this).split("\\s+")) {
+            if (part.isEmpty()) {
+                continue;
+            }
+            String c = part.substring(0, 1);
+            if (!c.equals(correct) && !pool.contains(c)) {
+                pool.add(c);
+            }
+        }
+        // 本地历史不够（刚升级/刚开始用）就拿最近这些天认过的字补上
+        if (pool.size() < 3) {
+            for (String c : StudyWords.recentWords(this, 30)) {
+                if (!c.equals(correct) && !pool.contains(c)) {
+                    pool.add(c);
+                }
+            }
+        }
+        Collections.shuffle(pool, random);
+        for (String c : pool) {
+            if (out.size() >= 4) {
+                break;
+            }
+            out.add(c);
+        }
+        while (out.size() < 4) {
+            char c = POOL.charAt(random.nextInt(POOL.length()));
+            String value = String.valueOf(c);
+            if (!out.contains(value)) {
+                out.add(value);
+            }
+        }
+        return out;
     }
 
     private Button optionButton(final String label, final boolean correct) {

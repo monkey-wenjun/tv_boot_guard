@@ -23,26 +23,31 @@ import java.util.Set;
  *   "这一轮过没过" —— 没认过才 arm, 孩子按了按钮才 clear。
  */
 final class StudyWords {
-    /** 大班识字范围的常用字(重复的会在初始化时去掉) */
+    /**
+     * 大班识字范围的常用字。和服务端默认字库同一份（423 字），
+     * 云端断掉时本机也按同样的顺序走，不会和服务器算出来的字错位、
+     * 也就不会出现"离线那几天认过的字，联网后又来一遍"。
+     */
     private static final String LIST =
-            "一二三四五六七八九十百千万"
-            + "人口手足目耳鼻头心牙舌力毛皮"
-            + "爸妈爷奶哥姐弟妹儿女子父母家"
-            + "日月水火山石田土天云风雨雪电"
-            + "上下左右前后里外中大小多少高"
-            + "长短远近早晚白黑红黄蓝绿灰紫"
-            + "猫狗鸟鱼虫马牛羊鸡鸭兔象虎熊"
-            + "走跑跳飞看听说读写画玩吃喝睡"
-            + "起坐站拿放开去回问答学习"
-            + "书包本笔纸门窗户桌椅床衣帽鞋"
-            + "车船机路桥树花草叶果米饭菜汤"
-            + "好是不我你他有在和都能"
-            + "星光沙河海春夏秋冬东南西北"
-            + "午今明昨年月时分秒点半";
+            "一二三四五六七八九十百千万人口手足目耳鼻头心牙舌力毛皮爸妈爷"
+            + "奶哥姐弟妹儿女子父母家日月水火山石田土天云风雨雪电上下左右前"
+            + "后里外中大小多少高长短远近早晚白黑红黄蓝绿灰紫猫狗鸟鱼虫马牛"
+            + "羊鸡鸭兔象虎熊走跑跳飞看听说读写画玩吃喝睡起坐站拿放开去回问"
+            + "答学习书包本笔纸门窗户桌椅床衣帽鞋车船机路桥树花草叶果米饭菜"
+            + "汤好是不我你他有在和都能星光沙河海春夏秋冬东南西北午今明昨年"
+            + "时分秒点半地对气了片会个两见闪江可采莲尖蛙青清晴眼睛保护害事"
+            + "情请让病相遇喜欢怕言互令动纯净阴雷阵冰冻霜吹落降游池入姓什双"
+            + "国王方很当音着急思疑低故乡色真兴贝壳娃逗城阿戴镜它穿服群竹用"
+            + "几步乌鸦渴处找办旁许法进数发朋友们礼貌谢醒脸刷梳洗慢迟记作业"
+            + "尺橡文具盒候座借还没关系球拍踢道锻炼汗流梯危险注意安全灯警察"
+            + "帮垃圾类桶扔环随捡公物爱照搬扛推收晒稻麦棉油盐糖酱醋苦辣酸甜"
+            + "锅碗瓢盆筷做梦轰雾蒙露珠滚荷香成熟丰洋鞭炮笼联龙狮拜饺圆端饼"
+            + "赏菊登糕钟表零钱购超市场医院挂号药感冒烧咳嗽银行邮铁交出租骑"
+            + "自滑板";
 
     private static final char[] WORDS = buildWords();
-    /** 每天换个字的步长(质数), 与总数互质所以能走遍全表 */
-    private static final long STEP = 7919L;
+    /** 兜底轮换的起点：和服务端默认字库的 word_start 对齐 */
+    private static final String FALLBACK_START = "2026-09-14";
 
     private StudyWords() {
     }
@@ -83,7 +88,11 @@ final class StudyWords {
             return fromServer;
         }
         long day = epochDayOf(todayKey(context));
-        int index = (int) Math.floorMod(day * STEP, WORDS.length);
+        long start = epochDayOf(FALLBACK_START);
+        if (day <= 0 || start <= 0) {
+            return String.valueOf(WORDS[0]);
+        }
+        int index = (int) Math.floorMod(day - start, WORDS.length);
         return String.valueOf(WORDS[index]);
     }
 
@@ -123,6 +132,8 @@ final class StudyWords {
 
     static void markLearned(Context context) {
         Prefs.setStudyLearnedDate(context, todayKey(context));
+        // 记进"已经认过的字"：闯关的干扰项从这里面挑，孩子看到的都是学过的字
+        Prefs.appendLearnedWord(context, today(context));
     }
 
     /**
@@ -197,6 +208,41 @@ final class StudyWords {
         long index = Math.floorMod(Prefs.studyLibraryOffset(context) + (day - startDay),
                 words.length());
         return String.valueOf(words.charAt((int) index));
+    }
+
+    /**
+     * 今天之前最近 count 天的字（不含今天）。
+     *
+     * 用来给闯关凑"已经认过的字"当干扰项：刚升级到这一版时本地历史是空的，
+     * 但孩子过去这些天确实一天认过一个，拿轮换序列往前推就能还原出来，
+     * 不用等他再认三天才有熟悉的选项。
+     */
+    static java.util.List<String> recentWords(Context context, int count) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (count <= 0) {
+            return out;
+        }
+        String words = Prefs.studyLibraryWords(context);
+        String start = Prefs.studyLibraryStart(context);
+        int offset = Prefs.studyLibraryOffset(context);
+        if (words.isEmpty() || start.isEmpty()) {
+            words = new String(WORDS);
+            start = FALLBACK_START;
+            offset = 0;
+        }
+        long day = epochDayOf(todayKey(context));
+        long startDay = epochDayOf(start);
+        if (day <= 0 || startDay <= 0 || words.isEmpty()) {
+            return out;
+        }
+        for (int i = 1; i <= count && i < words.length(); i++) {
+            int index = (int) Math.floorMod(offset + (day - startDay) - i, words.length());
+            String c = String.valueOf(words.charAt(index));
+            if (!out.contains(c)) {
+                out.add(c);
+            }
+        }
+        return out;
     }
 
     /** yyyy-MM-dd -> 天数序号, 解析失败返回 -1。 */
