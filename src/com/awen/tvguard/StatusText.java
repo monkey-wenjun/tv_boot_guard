@@ -39,7 +39,7 @@ final class StatusText {
         boolean cloudOn = !Prefs.cloudUrl(context).isEmpty()
                 && !Prefs.cloudToken(context).isEmpty();
         map.put("cloud", cloudOn ? "已配置" : "没配");
-        map.put("voice", HanziVoice.lastStatus()
+        map.put("voice", HanziVoice.statusText(context)
                 + "（缓存 " + HanziVoice.cachedCount(context) + " 条）");
         return map;
     }

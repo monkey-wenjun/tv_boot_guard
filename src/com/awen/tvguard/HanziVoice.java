@@ -55,6 +55,17 @@ final class HanziVoice {
         return lastStatus;
     }
 
+    /**
+     * 状态页/上报用的说法：这次进程还没播过、但本地有缓存，就算正常 ——
+     * 否则家长一开电视看到"还没用过"会以为读音又坏了。
+     */
+    static String statusText(Context context) {
+        if ("还没用过".equals(lastStatus) && cachedCount(context) > 0) {
+            return "正常";
+        }
+        return lastStatus;
+    }
+
     /** 本地已经缓存的读音文件数（状态页用来判断"是没配好还是根本没缓存"） */
     static int cachedCount(Context context) {
         File dir = new File(context.getCacheDir(), "voice");

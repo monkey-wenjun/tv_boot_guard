@@ -193,8 +193,9 @@ public class NoticeActivity extends Activity {
             countdownNumView.setText(String.format(Locale.CHINA, "%02d:%02d", minutes, seconds));
             countdownNumView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 74f));
             countdownSideView.setText("后自动关机");
-            countdownHintView.setText("家长可以现在解锁，多看 "
-                    + Prefs.parentPassMinutes(this) + " 分钟");
+            // 这里别写具体分钟数：这个数是"家长放行时长"，写在到点页上会被当成
+            // 单次额度（机主 2026-12-09 就问了"怎么一次 30 分钟"）。数字放到面板里。
+            countdownHintView.setText("家长可以现在解锁");
             countdownSideView.setVisibility(View.VISIBLE);
             countdownHintView.setVisibility(View.VISIBLE);
         } else {
@@ -304,7 +305,8 @@ public class NoticeActivity extends Activity {
         stage = 1;
         input = "";
         stepTagView.setText("家长解锁 · 第一步");
-        messageView.setText("答对这道题再输家长密码（输满自动确认）");
+        messageView.setText("答对这道题再输家长密码（输满自动确认）\n解锁后额外放行 "
+                + Prefs.parentPassMinutes(this) + " 分钟");
         blockSection.setVisibility(View.GONE);
         unlockSection.setVisibility(View.VISIBLE);
         unlockPanelOpen = true;

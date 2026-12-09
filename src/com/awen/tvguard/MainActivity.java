@@ -1621,8 +1621,8 @@ public class MainActivity extends Activity {
             rowCooldownView.setText(cooldown <= 0 ? "不限" : "每轮看完休息 " + cooldown + " 分钟");
         }
         if (rowVoiceView != null) {
-            String voice = HanziVoice.lastStatus();
-            boolean ok = "正常".equals(voice) || "还没用过".equals(voice);
+            String voice = HanziVoice.statusText(this);
+            boolean ok = "正常".equals(voice);
             rowVoiceView.setText(voice + " · 缓存 " + HanziVoice.cachedCount(this) + " 条");
             rowVoiceView.setTextColor(ok ? Theme.TEXT_SOFT : Theme.CORAL);
         }
