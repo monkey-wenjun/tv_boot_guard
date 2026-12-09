@@ -86,6 +86,8 @@
 - **尺寸**：设计稿里的 px 数值 / 2 就是这里的 dp/sp（`Theme.dip` / `Theme.sp`），
   720p 和 1080p 电视上比例一致。
 - 界面上的字、按钮逻辑、锁键、计时都没动，只换了画法和排版。
+- 截图：`docs/screenshots/2026-12/`（720p AVD 上实拍：habit / habit-locked / study /
+  quiz / quiz-right / pass / notice / unlock-math / unlock-password / status）。
 
 ## 认字页 (每天一个字)
 

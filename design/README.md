@@ -3,8 +3,12 @@
 一套可以直接在浏览器里看、点、按方向键试玩的高保真设计稿。
 覆盖孩子会看到的全部页面，以及到点提示、家长解锁、状态页这些兜底页面。
 
-> 这只是设计稿：`design/` 里没有一行会进 APK。落地时按 `Theme.java` 的色板口径改
-> `MainActivity` / `HabitQuizActivity` / `StudyQuizActivity` / `NoticeActivity` 四个界面。
+> 2026-12-09：**已经按这份稿子改到 App 里了**（`HabitQuizActivity` / `MainActivity` /
+> `StudyQuizActivity` / `NoticeActivity`，共用 `Ui.java` 的零件）。目录里这些文件仍然
+> 只是预览，不参与打包。
+>
+> 尺寸换算：画布里的 px 数值 ÷ 2 就是代码里的 dp/sp（走 `Theme.dip` / `Theme.sp`），
+> 720p 与 1080p 电视上比例一致。
 
 ## 打开
 

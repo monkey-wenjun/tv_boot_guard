@@ -98,8 +98,6 @@ public class MainActivity extends Activity {
     private TextView gateHintView;
     private TextView gateFooter;
     private TextView reminderView;
-    private TextView limitsView;
-    private TextView detailView;
     private Button learnedButton;
 
     /* ── 2026-12 新版面新增的控件 ───────────────────────────────── */
@@ -137,7 +135,6 @@ public class MainActivity extends Activity {
     private TextView rowQuietView;
     private TextView rowCooldownView;
     private TextView rowVoiceView;
-    private View usageBarTrack;
     /** 声调小药丸 / 状态页的「很充裕」胶囊 */
     private TextView gateToneView;
     private LinearLayout statusToneChip;
@@ -452,7 +449,7 @@ public class MainActivity extends Activity {
         gateHintView.setVisibility(View.VISIBLE);
         gateWordView.setText(word);
         // 两个字的话字号小一点, 免得顶出屏幕
-        gateWordView.setTextSize(Theme.sp(this, word.length() > 1 ? 84f : 108f));
+        gateWordView.setTextSize(Theme.sp(this, word.length() > 1 ? 96f : 128f));
         showGateChrome(true);
         if (!alreadyShowing) {
             showHanziData(word);
@@ -1224,12 +1221,12 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams charRowParams = Ui.matchWidth();
         card.addView(charRow, charRowParams);
 
-        gateWordView = Ui.text(this, "", 108f, Theme.TEXT, Gravity.CENTER);
+        gateWordView = Ui.text(this, "", 128f, Theme.TEXT, Gravity.CENTER);
         // 让字按字体自然比例渲染：去掉额外行距、限定单行，别被布局压扁
         gateWordView.setIncludeFontPadding(false);
         gateWordView.setSingleLine(true);
         LinearLayout.LayoutParams wordParams = new LinearLayout.LayoutParams(
-                Theme.dip(this, 150f), ViewGroup.LayoutParams.WRAP_CONTENT);
+                Theme.dip(this, 170f), ViewGroup.LayoutParams.WRAP_CONTENT);
         charRow.addView(gateWordView, wordParams);
 
         LinearLayout meta = Ui.column(this);
@@ -1478,7 +1475,6 @@ public class MainActivity extends Activity {
             View rest = new View(this);
             barRow.addView(rest, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.MATCH_PARENT, 0.5f));
-            usageBarTrack = rest;
         }
         return card;
     }
@@ -1497,19 +1493,6 @@ public class MainActivity extends Activity {
             parent.addView(line, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, Theme.dip(this, 1f)));
         }
-    }
-
-    private TextView buildText(String text, float sizeSp, int color, int gravity) {
-        TextView view = new TextView(this);
-        view.setText(text);
-        view.setTextSize(sizeSp);
-        view.setTextColor(color);
-        view.setGravity(gravity);
-        view.setPadding(0, Theme.dip(this, 10), 0, Theme.dip(this, 10));
-        // 只读: 不给焦点, 遥控器怎么按都动不了
-        view.setFocusable(false);
-        view.setClickable(false);
-        return view;
     }
 
     private void refreshStatusText() {
