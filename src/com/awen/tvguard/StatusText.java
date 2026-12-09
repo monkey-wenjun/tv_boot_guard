@@ -35,6 +35,12 @@ final class StatusText {
         map.put("status", Prefs.status(context));
         String error = CloudSync.lastError();
         map.put("cloud_error", error == null ? "" : error);
+        // 云端配置有没有写进这台电视(不带上口令本身)：排"字都不念"时先看这一行
+        boolean cloudOn = !Prefs.cloudUrl(context).isEmpty()
+                && !Prefs.cloudToken(context).isEmpty();
+        map.put("cloud", cloudOn ? "已配置" : "没配");
+        map.put("voice", HanziVoice.lastStatus()
+                + "（缓存 " + HanziVoice.cachedCount(context) + " 条）");
         return map;
     }
 

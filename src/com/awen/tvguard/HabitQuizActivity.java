@@ -184,8 +184,8 @@ public class HabitQuizActivity extends Activity {
     private View buildUi() {
         LinearLayout root = Ui.column(this);
         root.setBackground(Theme.screenBackground(this));
-        int padH = Theme.px(this, 48f);
-        root.setPadding(padH, Theme.px(this, 27f), padH, Theme.px(this, 26f));
+        int padH = Theme.dip(this, 48f);
+        root.setPadding(padH, Theme.dip(this, 27f), padH, Theme.dip(this, 26f));
 
         root.addView(Ui.topbar(this, "电视看护"));
         root.addView(Ui.spacer(this, 8f));
@@ -197,13 +197,13 @@ public class HabitQuizActivity extends Activity {
 
         titleView = Ui.strong(this, "", 28f, Theme.TEXT, Gravity.CENTER);
         LinearLayout.LayoutParams titleParams = Ui.wrap();
-        titleParams.topMargin = Theme.px(this, 7f);
+        titleParams.topMargin = Theme.dip(this, 7f);
         head.addView(titleView, titleParams);
 
         dotsRow = Ui.row(this);
         dotsRow.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams dotParams = Ui.wrap();
-        dotParams.topMargin = Theme.px(this, 10f);
+        dotParams.topMargin = Theme.dip(this, 10f);
         head.addView(dotsRow, dotParams);
         root.addView(head);
 
@@ -213,11 +213,11 @@ public class HabitQuizActivity extends Activity {
         LinearLayout card = Ui.column(this);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         card.setBackground(Theme.card(0x1AFFFFFF, 0x08FFFFFF, 0x337FD1FF,
-                Theme.px(this, 22f), Theme.dip(this, 1f)));
-        card.setPadding(Theme.px(this, 36f), Theme.px(this, 27f),
-                Theme.px(this, 36f), Theme.px(this, 26f));
+                Theme.dip(this, 22f), Theme.dip(this, 1f)));
+        card.setPadding(Theme.dip(this, 36f), Theme.dip(this, 27f),
+                Theme.dip(this, 36f), Theme.dip(this, 26f));
         LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
-                Theme.px(this, 660f), ViewGroup.LayoutParams.WRAP_CONTENT);
+                Theme.dip(this, 660f), ViewGroup.LayoutParams.WRAP_CONTENT);
         root.addView(card, cardParams);
 
         LinearLayout badgeWrap = Ui.row(this);
@@ -229,32 +229,32 @@ public class HabitQuizActivity extends Activity {
         card.addView(badgeWrap);
 
         promptView = Ui.strong(this, "", 34f, Theme.TEXT, Gravity.CENTER);
-        promptView.setLineSpacing(Theme.px(this, 6f), 1f);
+        promptView.setLineSpacing(Theme.dip(this, 6f), 1f);
         LinearLayout.LayoutParams promptParams = Ui.matchWidth();
-        promptParams.topMargin = Theme.px(this, 13f);
+        promptParams.topMargin = Theme.dip(this, 13f);
         card.addView(promptView, promptParams);
 
         optionsRow = Ui.row(this);
         optionsRow.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams optionsParams = Ui.wrap();
-        optionsParams.topMargin = Theme.px(this, 20f);
+        optionsParams.topMargin = Theme.dip(this, 20f);
         card.addView(optionsRow, optionsParams);
 
         feedbackView = Ui.text(this, "", 13.5f, Theme.TEXT_CORAL, Gravity.CENTER);
         LinearLayout.LayoutParams feedbackParams = Ui.matchWidth();
-        feedbackParams.topMargin = Theme.px(this, 14f);
+        feedbackParams.topMargin = Theme.dip(this, 14f);
         card.addView(feedbackView, feedbackParams);
 
         // 答「没有」之后才出现: 一条倒计时
         lockRow = Ui.column(this);
         lockRow.setVisibility(View.GONE);
         lockRow.setBackground(Theme.card(0x1AFF8E86, 0x10FF8E86, 0x57FF8E86,
-                Theme.px(this, 20f), Theme.dip(this, 1f)));
-        lockRow.setPadding(Theme.px(this, 16f), Theme.px(this, 9f),
-                Theme.px(this, 16f), Theme.px(this, 11f));
+                Theme.dip(this, 20f), Theme.dip(this, 1f)));
+        lockRow.setPadding(Theme.dip(this, 16f), Theme.dip(this, 9f),
+                Theme.dip(this, 16f), Theme.dip(this, 11f));
         LinearLayout.LayoutParams lockParams = new LinearLayout.LayoutParams(
-                Theme.px(this, 480f), ViewGroup.LayoutParams.WRAP_CONTENT);
-        lockParams.topMargin = Theme.px(this, 14f);
+                Theme.dip(this, 480f), ViewGroup.LayoutParams.WRAP_CONTENT);
+        lockParams.topMargin = Theme.dip(this, 14f);
         card.addView(lockRow, lockParams);
 
         lockView = Ui.text(this, "", 13f, Theme.TEXT_CORAL, Gravity.CENTER);
@@ -262,16 +262,16 @@ public class HabitQuizActivity extends Activity {
 
         lockTrack = Ui.row(this);
         lockTrack.setBackground(Theme.card(0x33FF8E86, 0x33FF8E86, 0,
-                Theme.px(this, 3f), 0));
+                Theme.dip(this, 3f), 0));
         lockTrack.setPadding(0, 0, 0, 0);
         LinearLayout.LayoutParams trackParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Theme.px(this, 3f));
-        trackParams.topMargin = Theme.px(this, 8f);
+                ViewGroup.LayoutParams.MATCH_PARENT, Theme.dip(this, 3f));
+        trackParams.topMargin = Theme.dip(this, 8f);
         lockRow.addView(lockTrack, trackParams);
 
         lockFill = new View(this);
         lockFill.setBackground(Theme.card(0xFFFF8E86, 0xFFFF8E86, 0,
-                Theme.px(this, 3f), 0));
+                Theme.dip(this, 3f), 0));
         lockRest = new View(this);
         lockTrack.addView(lockFill, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.MATCH_PARENT, 1f));
@@ -285,6 +285,14 @@ public class HabitQuizActivity extends Activity {
     }
 
     private void startQuiz() {
+        if (active.length == 0) {
+            // 按时间裁完一道题都不剩（下午开机 / 上学时段关着）时不该停在这一页
+            Log.i(Config.TAG, "开机问答: 没有要问的题目, 直接放行");
+            Prefs.setHabitPending(this, false);
+            setResult(RESULT_OK);
+            finish();
+            return;
+        }
         index = 0;
         answers.setLength(0);
         titleView.setText("先回答 " + active.length + " 个小问题");
@@ -301,9 +309,9 @@ public class HabitQuizActivity extends Activity {
             bg.setColor(i <= index ? Theme.LEMON : 0x22FFFFFF);
             dot.setBackground(bg);
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    Theme.px(this, i == index ? 22f : 7f), Theme.px(this, 7f));
-            params.leftMargin = Theme.px(this, i == 0 ? 0 : 5f);
-            params.rightMargin = Theme.px(this, 5f);
+                    Theme.dip(this, i == index ? 22f : 7f), Theme.dip(this, 7f));
+            params.leftMargin = Theme.dip(this, i == 0 ? 0 : 5f);
+            params.rightMargin = Theme.dip(this, 5f);
             dot.setLayoutParams(params);
             dotsRow.addView(dot);
         }
@@ -321,7 +329,14 @@ public class HabitQuizActivity extends Activity {
         optionsRow.addView(option("是", true));
         optionsRow.addView(option("没有", false));
         if (optionsRow.getChildCount() > 0) {
-            optionsRow.getChildAt(0).requestFocus();
+            final View first = optionsRow.getChildAt(0);
+            // 窗口还没挂上时 requestFocus 会落空，等一帧再要焦点
+            optionsRow.post(new Runnable() {
+                @Override
+                public void run() {
+                    first.requestFocus();
+                }
+            });
         }
     }
 
@@ -338,10 +353,11 @@ public class HabitQuizActivity extends Activity {
         button.setGravity(Gravity.CENTER);
         button.setIncludeFontPadding(false);
         button.setFocusable(true);
-        button.setPadding(Theme.px(this, 21f), Theme.px(this, 13f),
-                Theme.px(this, 21f), Theme.px(this, 13f));
+        button.setFocusableInTouchMode(true);
+        button.setPadding(Theme.dip(this, 21f), Theme.dip(this, 13f),
+                Theme.dip(this, 21f), Theme.dip(this, 13f));
 
-        final float radius = Theme.px(this, 15f);
+        final float radius = Theme.dip(this, 15f);
         final Drawable idle;
         if (yes) {
             idle = Theme.card(0x263FD06A, 0x123FD06A, 0x663FD06A, radius, Theme.dip(this, 1.5f));
@@ -354,21 +370,21 @@ public class HabitQuizActivity extends Activity {
             GradientDrawable green = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                     new int[]{0xFF7CF0A1, Theme.MINT});
             green.setCornerRadius(radius);
-            green.setStroke(Theme.px(this, 2.5f), Theme.LEMON);
+            green.setStroke(Theme.dip(this, 2.5f), Theme.LEMON);
             hot = green;
         } else {
             GradientDrawable lemon = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                     new int[]{0xFFFFE08C, Theme.LEMON});
             lemon.setCornerRadius(radius);
-            lemon.setStroke(Theme.px(this, 2.5f), 0x66FFFFFF);
+            lemon.setStroke(Theme.dip(this, 2.5f), 0x66FFFFFF);
             hot = lemon;
         }
 
         button.setBackground(idle);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                Theme.px(this, 150f), ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.leftMargin = Theme.px(this, 16f);
-        params.rightMargin = Theme.px(this, 16f);
+                Theme.dip(this, 150f), ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.leftMargin = Theme.dip(this, 16f);
+        params.rightMargin = Theme.dip(this, 16f);
         button.setLayoutParams(params);
 
         button.setOnFocusChangeListener(new View.OnFocusChangeListener() {

@@ -9,8 +9,14 @@ SDK_DIR="${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}"
 BUILD_TOOLS="$SDK_DIR/build-tools/34.0.0"
 ANDROID_JAR="$SDK_DIR/platforms/android-31/android.jar"
 # Android 需要 android.jar 作为 bootclasspath, 而 JDK 27 已不支持 -source 8,
-# 因此固定用 JDK 17 编译。
-JAVA_HOME="${JAVA_HOME_17:-$HOME/.local/share/mise/installs/java/17.0.2}"
+# 因此固定用 JDK 17 编译（高版本 javac 会打出 d8 读不了的 class）。
+if [ -z "${JAVA_HOME_17:-}" ]; then
+    for candidate in "$HOME/.local/share/mise/installs/java"/temurin-17* \
+                     /usr/lib/jvm/java-17-openjdk /usr/lib/jvm/jdk-17*; do
+        [ -x "$candidate/bin/javac" ] && JAVA_HOME_17="$candidate" && break
+    done
+fi
+JAVA_HOME="${JAVA_HOME_17:-$HOME/.local/share/mise/installs/java/temurin-17}"
 
 VERSION_NAME="${1:-1.0}"
 BUILD_DIR="$PROJECT_DIR/build"

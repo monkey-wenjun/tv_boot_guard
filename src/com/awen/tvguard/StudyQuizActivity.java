@@ -67,6 +67,14 @@ public class StudyQuizActivity extends Activity {
     private LinearLayout starsRow;
     private TextView starsView;
 
+    private LinearLayout quizBody;
+    private LinearLayout passSection;
+    private TextView passStarsView;
+    private TextView passTitleView;
+    private TextView passSubView;
+    private LinearLayout passNextChip;
+    private TextView footerHint;
+
     private int index;
     private int stars;
     private boolean answered;
@@ -95,8 +103,8 @@ public class StudyQuizActivity extends Activity {
     private View buildUi() {
         LinearLayout root = Ui.column(this);
         root.setBackground(Theme.screenBackground(this));
-        int padH = Theme.px(this, 48f);
-        root.setPadding(padH, Theme.px(this, 27f), padH, Theme.px(this, 26f));
+        int padH = Theme.dip(this, 48f);
+        root.setPadding(padH, Theme.dip(this, 27f), padH, Theme.dip(this, 26f));
 
         LinearLayout bar = Ui.row(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -108,31 +116,37 @@ public class StudyQuizActivity extends Activity {
         root.addView(bar);
 
         LinearLayout.LayoutParams journeyParams = Ui.matchWidth();
-        journeyParams.topMargin = Theme.px(this, 10f);
+        journeyParams.topMargin = Theme.dip(this, 10f);
         root.addView(Ui.journey(this, 1), journeyParams);
 
-        root.addView(Ui.flex(this));
+        // 答题区（题面/星级/选项/反馈）—— 通关时整块换成 celebration
+        quizBody = Ui.column(this);
+        quizBody.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.addView(quizBody, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        quizBody.addView(Ui.flex(this));
 
         // 题面 + 播放键
         questRow = Ui.row(this);
         questRow.setGravity(Gravity.CENTER);
         promptView = Ui.strong(this, "", 31f, Theme.TEXT, Gravity.CENTER);
-        promptView.setLineSpacing(Theme.px(this, 6f), 1f);
+        promptView.setLineSpacing(Theme.dip(this, 6f), 1f);
         questRow.addView(promptView);
 
         soundButton = buildSoundButton();
         LinearLayout.LayoutParams soundParams = new LinearLayout.LayoutParams(
-                Theme.px(this, 54f), Theme.px(this, 54f));
-        soundParams.leftMargin = Theme.px(this, 16f);
+                Theme.dip(this, 54f), Theme.dip(this, 54f));
+        soundParams.leftMargin = Theme.dip(this, 16f);
         questRow.addView(soundButton, soundParams);
-        root.addView(questRow);
+        quizBody.addView(questRow);
 
         // 星级
         starsRow = Ui.row(this);
         starsRow.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams starsParams = Ui.wrap();
-        starsParams.topMargin = Theme.px(this, 10f);
-        root.addView(starsRow, starsParams);
+        starsParams.topMargin = Theme.dip(this, 10f);
+        quizBody.addView(starsRow, starsParams);
 
         starsView = Ui.strong(this, "☆☆☆", 20f, Theme.LEMON, Gravity.CENTER);
         starsView.setLetterSpacing(0.12f);
@@ -140,22 +154,54 @@ public class StudyQuizActivity extends Activity {
 
         TextView starsHint = Ui.text(this, "答对两题就通关", 11f, Theme.DIM, Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams starsHintParams = Ui.wrap();
-        starsHintParams.leftMargin = Theme.px(this, 10f);
+        starsHintParams.leftMargin = Theme.dip(this, 10f);
         starsRow.addView(starsHint, starsHintParams);
 
         optionsRow = Ui.row(this);
         optionsRow.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams optionsParams = Ui.wrap();
-        optionsParams.topMargin = Theme.px(this, 16f);
-        root.addView(optionsRow, optionsParams);
+        optionsParams.topMargin = Theme.dip(this, 16f);
+        quizBody.addView(optionsRow, optionsParams);
 
         feedbackView = Ui.strong(this, "", 17f, Theme.TEXT_MINT, Gravity.CENTER);
-        feedbackView.setPadding(0, Theme.px(this, 14f), 0, 0);
-        root.addView(feedbackView);
+        feedbackView.setPadding(0, Theme.dip(this, 14f), 0, 0);
+        quizBody.addView(feedbackView);
+        quizBody.addView(Ui.flex(this));
 
-        root.addView(Ui.flex(this));
-        root.addView(Ui.text(this, "左右移动，按 OK 选这个字", 12f, Theme.DIM, Gravity.CENTER));
+        root.addView(buildPassSection());
+
+        footerHint = Ui.text(this, "左右移动，按 OK 选这个字", 12f, Theme.DIM, Gravity.CENTER);
+        root.addView(footerHint);
         return root;
+    }
+
+    /** 通关 / 重来：整块居中，只有星星、一句话、倒计时 */
+    private View buildPassSection() {
+        passSection = Ui.column(this);
+        passSection.setGravity(Gravity.CENTER);
+        passSection.setVisibility(View.GONE);
+        passSection.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        passStarsView = Ui.strong(this, "★★★", 44f, Theme.LEMON, Gravity.CENTER);
+        passStarsView.setLetterSpacing(0.10f);
+        passSection.addView(passStarsView);
+
+        passTitleView = Ui.strong(this, "", 44f, Theme.TEXT, Gravity.CENTER);
+        LinearLayout.LayoutParams titleParams = Ui.wrap();
+        titleParams.topMargin = Theme.dip(this, 10f);
+        passSection.addView(passTitleView, titleParams);
+
+        passSubView = Ui.text(this, "", 17f, Theme.TEXT_MINT, Gravity.CENTER);
+        LinearLayout.LayoutParams subParams = Ui.wrap();
+        subParams.topMargin = Theme.dip(this, 6f);
+        passSection.addView(passSubView, subParams);
+
+        passNextChip = Ui.chip(this, "3 秒后开始播放，先坐好哦", 1, GlyphView.CLOCK);
+        LinearLayout.LayoutParams nextParams = Ui.wrap();
+        nextParams.topMargin = Theme.dip(this, 16f);
+        passSection.addView(passNextChip, nextParams);
+        return passSection;
     }
 
     /** 圆形的「再听一遍」：没有数字键的遥控器也能按 OK 重放 */
@@ -165,7 +211,7 @@ public class StudyQuizActivity extends Activity {
         button.setFocusable(true);
         button.setClickable(true);
 
-        float radius = Theme.px(this, 27f);
+        float radius = Theme.dip(this, 27f);
         Drawable idle = Theme.card(0x1F7FD1FF, 0x0F7FD1FF, 0x737FD1FF, radius,
                 Theme.dip(this, 1.5f));
         Drawable hot = Theme.card(0x3D7FD1FF, 0x267FD1FF, Theme.LEMON, radius,
@@ -173,7 +219,7 @@ public class StudyQuizActivity extends Activity {
         Ui.attachFocus(button, idle, hot, true);
 
         button.addView(new GlyphView(this, GlyphView.SPEAKER, Theme.TEXT_SKY),
-                new LinearLayout.LayoutParams(Theme.px(this, 24f), Theme.px(this, 24f)));
+                new LinearLayout.LayoutParams(Theme.dip(this, 24f), Theme.dip(this, 24f)));
         button.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
@@ -239,7 +285,13 @@ public class StudyQuizActivity extends Activity {
         }
         // 先让第一个选项拿到焦点，遥控器一按左右就能换
         if (optionsRow.getChildCount() > 0) {
-            optionsRow.getChildAt(0).requestFocus();
+            final View first = optionsRow.getChildAt(0);
+            optionsRow.post(new Runnable() {
+                @Override
+                public void run() {
+                    first.requestFocus();
+                }
+            });
         }
     }
 
@@ -253,22 +305,23 @@ public class StudyQuizActivity extends Activity {
         button.setGravity(Gravity.CENTER);
         button.setIncludeFontPadding(false);
         button.setFocusable(true);
-        button.setPadding(Theme.px(this, 8f), Theme.px(this, 8f),
-                Theme.px(this, 8f), Theme.px(this, 8f));
+        button.setFocusableInTouchMode(true);
+        button.setPadding(Theme.dip(this, 8f), Theme.dip(this, 8f),
+                Theme.dip(this, 8f), Theme.dip(this, 8f));
 
-        int size = Theme.px(this, 161f);
+        int size = Theme.dip(this, 161f);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(size, size);
-        params.leftMargin = Theme.px(this, 8f);
-        params.rightMargin = Theme.px(this, 8f);
+        params.leftMargin = Theme.dip(this, 8f);
+        params.rightMargin = Theme.dip(this, 8f);
         button.setLayoutParams(params);
 
-        final float radius = Theme.px(this, 17f);
+        final float radius = Theme.dip(this, 17f);
         final Drawable idle = Theme.card(Theme.CARD_TOP, Theme.CARD_BOTTOM, Theme.CARD_EDGE,
                 radius, Theme.dip(this, 1.5f));
         GradientDrawable hot = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[]{0xFF9ADCFF, Theme.SKY});
         hot.setCornerRadius(radius);
-        hot.setStroke(Theme.px(this, 3f), Theme.LEMON);
+        hot.setStroke(Theme.dip(this, 3f), Theme.LEMON);
         final Drawable focus = hot;
 
         button.setBackground(idle);
@@ -282,7 +335,8 @@ public class StudyQuizActivity extends Activity {
                 }
                 button.setBackground(focused ? focus : idle);
                 button.setTextColor(focused ? Theme.INK : Theme.TEXT);
-                button.setText(focused ? "▶ " + label : label);
+                // 大字方块里加 ▶ 会把字挤没：焦点靠整块变亮来提示
+                button.setText(label);
                 button.animate().scaleX(focused ? 1.04f : 1f)
                         .scaleY(focused ? 1.04f : 1f).setDuration(140L).start();
             }
@@ -316,7 +370,7 @@ public class StudyQuizActivity extends Activity {
                     button.setBackground(Ui.judgedCard(StudyQuizActivity.this, Theme.CORAL, 17f));
                     button.setTextColor(Theme.INK);
                     button.setText(label);
-                    button.animate().translationX(Theme.px(StudyQuizActivity.this, 5f))
+                    button.animate().translationX(Theme.dip(StudyQuizActivity.this, 5f))
                             .setDuration(60L)
                             .withEndAction(new Runnable() {
                                 @Override
@@ -345,43 +399,38 @@ public class StudyQuizActivity extends Activity {
     private void finishRound() {
         progressView.setText("闯关结束");
         optionsRow.removeAllViews();
-        soundButton.setVisibility(View.GONE);
+        quizBody.setVisibility(View.GONE);
+        footerHint.setVisibility(View.GONE);
+        passSection.setVisibility(View.VISIBLE);
+        passStarsView.setText(stars >= PASS ? "★★★" : starText());
+        passStarsView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 44f));
         starsView.setText(starText());
-        starsView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 44f));
-        starsView.setLetterSpacing(0.08f);
 
         if (stars >= PASS) {
-            promptView.setText("太厉害了！");
-            promptView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 44f));
-            feedbackView.setTextColor(Theme.TEXT_MINT);
-            feedbackView.setText("今天的电视额度，解锁啦");
+            passTitleView.setText("太厉害了！");
+            passSubView.setText("今天的电视额度，解锁啦");
+            passNextChip.setVisibility(View.VISIBLE);
             speak(SAY_PASS);
-
-            LinearLayout nextChip = Ui.chip(this, "3 秒后开始播放，先坐好哦", 1, GlyphView.CLOCK);
-            LinearLayout.LayoutParams nextParams = Ui.wrap();
-            nextParams.topMargin = Theme.px(this, 18f);
-            optionsRow.addView(nextChip, nextParams);
-
             setResult(RESULT_OK, new Intent().putExtra("stars", stars));
-            optionsRow.postDelayed(new Runnable() {
+            passSection.postDelayed(new Runnable() {
                 @Override
                 public void run() {
                     finish();
                 }
             }, 2500);
         } else {
-            promptView.setText("差一点点");
-            promptView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, 34f));
-            feedbackView.setTextColor(Theme.TEXT_LEMON);
-            feedbackView.setText("换一批题再来一次");
+            passStarsView.setText(starText());
+            passTitleView.setText("差一点点");
+            passSubView.setText("换一批题再来一次");
+            passNextChip.setVisibility(View.GONE);
             speak(SAY_RETRY);
-            optionsRow.postDelayed(new Runnable() {
+            passSection.postDelayed(new Runnable() {
                 @Override
                 public void run() {
-                    promptView.setTextSize(TypedValue.COMPLEX_UNIT_SP,
-                            Theme.sp(StudyQuizActivity.this, 31f));
-                    starsView.setTextSize(TypedValue.COMPLEX_UNIT_SP,
-                            Theme.sp(StudyQuizActivity.this, 20f));
+                    quizBody.setVisibility(View.VISIBLE);
+                    footerHint.setVisibility(View.VISIBLE);
+                    passSection.setVisibility(View.GONE);
+                    progressView.setText("第 1 题 / 共 " + TOTAL + " 题");
                     startRound();
                 }
             }, 2500);

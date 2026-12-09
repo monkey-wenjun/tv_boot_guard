@@ -18,7 +18,7 @@ final class MiGridView extends View {
     MiGridView(Context context) {
         super(context);
         paint.setStyle(Paint.Style.STROKE);
-        paint.setColor(0x337FD1FF);
+        paint.setColor(0x4D7FD1FF);
     }
 
     @Override
@@ -29,12 +29,12 @@ final class MiGridView extends View {
         paint.setStrokeWidth(stroke);
 
         // 外框
-        paint.setColor(0x407FD1FF);
+        paint.setColor(0x667FD1FF);
         float inset = stroke / 2f;
         canvas.drawRect(inset, inset, w - inset, h - inset, paint);
 
         // 中十字
-        paint.setColor(0x337FD1FF);
+        paint.setColor(0x4D7FD1FF);
         canvas.drawLine(w / 2f, 0, w / 2f, h, paint);
         canvas.drawLine(0, h / 2f, w, h / 2f, paint);
 

@@ -46,13 +46,13 @@ final class Ui {
 
     static View spacer(Context context, float dp) {
         View view = new View(context);
-        view.setLayoutParams(new LinearLayout.LayoutParams(1, Theme.px(context, dp)));
+        view.setLayoutParams(new LinearLayout.LayoutParams(1, Theme.dip(context, dp)));
         return view;
     }
 
     static View gap(Context context, float dp) {
         View view = new View(context);
-        view.setLayoutParams(new LinearLayout.LayoutParams(Theme.px(context, dp), 1));
+        view.setLayoutParams(new LinearLayout.LayoutParams(Theme.dip(context, dp), 1));
         return view;
     }
 
@@ -97,7 +97,7 @@ final class Ui {
         view.setTextColor(color);
         view.setGravity(gravity);
         view.setIncludeFontPadding(false);
-        view.setLineSpacing(Theme.px(context, 4f), 1f);
+        view.setLineSpacing(Theme.dip(context, 4f), 1f);
         return view;
     }
 
@@ -154,15 +154,15 @@ final class Ui {
 
         LinearLayout chip = row(context);
         chip.setGravity(Gravity.CENTER_VERTICAL);
-        chip.setBackground(Theme.card(bg, bg, edge, Theme.px(context, 30f), Theme.dip(context, 1f)));
-        int padH = Theme.px(context, 11f);
-        chip.setPadding(padH, Theme.px(context, 6f), padH, Theme.px(context, 6f));
+        chip.setBackground(Theme.card(bg, bg, edge, Theme.dip(context, 30f), Theme.dip(context, 1f)));
+        int padH = Theme.dip(context, 11f);
+        chip.setPadding(padH, Theme.dip(context, 6f), padH, Theme.dip(context, 6f));
 
         if (glyphKind != 0) {
             GlyphView glyph = new GlyphView(context, glyphKind, textColor);
-            int size = Theme.px(context, 12f);
+            int size = Theme.dip(context, 12f);
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(size, size);
-            params.rightMargin = Theme.px(context, 5f);
+            params.rightMargin = Theme.dip(context, 5f);
             chip.addView(glyph, params);
         }
 
@@ -179,11 +179,11 @@ final class Ui {
         View dot = new View(context);
         GradientDrawable dotBg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR, new int[]{Theme.SKY, Theme.GRAPE});
-        dotBg.setCornerRadius(Theme.px(context, 7f));
+        dotBg.setCornerRadius(Theme.dip(context, 7f));
         dot.setBackground(dotBg);
         LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(
-                Theme.px(context, 22f), Theme.px(context, 22f));
-        dotParams.rightMargin = Theme.px(context, 8f);
+                Theme.dip(context, 22f), Theme.dip(context, 22f));
+        dotParams.rightMargin = Theme.dip(context, 8f);
         box.addView(dot, dotParams);
 
         TextView label = strong(context, name, 15f, Theme.TEXT, Gravity.CENTER_VERTICAL);
@@ -241,7 +241,7 @@ final class Ui {
                 circle.setStroke(Theme.dip(context, 1.5f), 0x33FFFFFF);
             }
             number.setBackground(circle);
-            int size = Theme.px(context, 20f);
+            int size = Theme.dip(context, 20f);
             step.addView(number, new LinearLayout.LayoutParams(size, size));
 
             TextView label = text(context, labels[i], 12f,
@@ -251,16 +251,16 @@ final class Ui {
                 label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             }
             LinearLayout.LayoutParams labelParams = wrap();
-            labelParams.leftMargin = Theme.px(context, 6f);
+            labelParams.leftMargin = Theme.dip(context, 6f);
             step.addView(label, labelParams);
 
             if (i < labels.length - 1) {
                 View line = new View(context);
                 line.setBackgroundColor(done ? 0x663FD06A : Theme.LINE);
                 LinearLayout.LayoutParams lineParams = new LinearLayout.LayoutParams(
-                        Theme.px(context, 44f), Theme.dip(context, 1.5f));
-                lineParams.leftMargin = Theme.px(context, 10f);
-                lineParams.rightMargin = Theme.px(context, 10f);
+                        Theme.dip(context, 44f), Theme.dip(context, 1.5f));
+                lineParams.leftMargin = Theme.dip(context, 10f);
+                lineParams.rightMargin = Theme.dip(context, 10f);
                 step.addView(line, lineParams);
             }
             bar.addView(step);
@@ -280,14 +280,15 @@ final class Ui {
         button.setTextColor(textColor);
         button.setGravity(Gravity.CENTER);
         button.setIncludeFontPadding(false);
-        button.setPadding(Theme.px(context, 23f), Theme.px(context, 11f),
-                Theme.px(context, 23f), Theme.px(context, 11f));
+        button.setPadding(Theme.dip(context, 23f), Theme.dip(context, 11f),
+                Theme.dip(context, 23f), Theme.dip(context, 11f));
         button.setFocusable(true);
+        button.setFocusableInTouchMode(true);
 
-        float radius = Theme.px(context, 20f);
-        Drawable idle = Theme.candy(from, to, edge, radius, Theme.px(context, 6f));
+        float radius = Theme.dip(context, 20f);
+        Drawable idle = Theme.candy(from, to, edge, radius, Theme.dip(context, 6f));
         Drawable focus = Theme.candy(lighten(from), lighten(to), Theme.LEMON, radius,
-                Theme.px(context, 6f));
+                Theme.dip(context, 6f));
         button.setBackground(idle);
         button.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override
@@ -317,16 +318,17 @@ final class Ui {
         button.setGravity(Gravity.CENTER);
         button.setIncludeFontPadding(false);
         button.setFocusable(true);
-        button.setPadding(Theme.px(context, 10f), Theme.px(context, 6f),
-                Theme.px(context, 10f), Theme.px(context, 6f));
+        button.setFocusableInTouchMode(true);
+        button.setPadding(Theme.dip(context, 10f), Theme.dip(context, 6f),
+                Theme.dip(context, 10f), Theme.dip(context, 6f));
 
-        float radius = Theme.px(context, 17f);
+        float radius = Theme.dip(context, 17f);
         Drawable idle = Theme.card(Theme.CARD_TOP, Theme.CARD_BOTTOM, Theme.CARD_EDGE, radius,
                 Theme.dip(context, 1.5f));
         GradientDrawable hot = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[]{0xFF9ADCFF, Theme.SKY});
         hot.setCornerRadius(radius);
-        hot.setStroke(Theme.px(context, 4f), Theme.LEMON);
+        hot.setStroke(Theme.dip(context, 4f), Theme.LEMON);
         Drawable focus = hot;
 
         button.setBackground(idle);
@@ -346,16 +348,16 @@ final class Ui {
         });
 
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                widthDp > 0 ? Theme.px(context, widthDp) : ViewGroup.LayoutParams.WRAP_CONTENT,
-                heightDp > 0 ? Theme.px(context, heightDp) : ViewGroup.LayoutParams.WRAP_CONTENT);
+                widthDp > 0 ? Theme.dip(context, widthDp) : ViewGroup.LayoutParams.WRAP_CONTENT,
+                heightDp > 0 ? Theme.dip(context, heightDp) : ViewGroup.LayoutParams.WRAP_CONTENT);
         button.setLayoutParams(params);
         return button;
     }
 
     /** 判完对错的实心卡片（绿对 / 红错） */
     static Drawable judgedCard(Context context, int color, float radiusDp) {
-        return Theme.card(color, color, Theme.CARD_EDGE, Theme.px(context, radiusDp),
-                Theme.px(context, 2f));
+        return Theme.card(color, color, Theme.CARD_EDGE, Theme.dip(context, radiusDp),
+                Theme.dip(context, 2f));
     }
 
     /** 把一个普通 View 包成可聚焦卡片（用于自绘控件的容器） */
@@ -377,9 +379,9 @@ final class Ui {
     /** 透明的可聚焦容器：内容自己画，焦点只换外圈 */
     static Drawable focusRing(Context context, float radiusDp) {
         GradientDrawable ring = new GradientDrawable();
-        ring.setCornerRadius(Theme.px(context, radiusDp));
+        ring.setCornerRadius(Theme.dip(context, radiusDp));
         ring.setColor(0x00000000);
-        ring.setStroke(Theme.px(context, 2.5f), Theme.LEMON);
+        ring.setStroke(Theme.dip(context, 2.5f), Theme.LEMON);
         return ring;
     }
 
@@ -404,7 +406,7 @@ final class Ui {
         }
         view.setBackground(bg);
         view.setLayoutParams(new LinearLayout.LayoutParams(
-                Theme.px(context, sizeDp), Theme.px(context, sizeDp)));
+                Theme.dip(context, sizeDp), Theme.dip(context, sizeDp)));
         return view;
     }
 }

@@ -492,6 +492,7 @@ public class MainActivity extends Activity {
             strokeCountView.setText("这个字没有笔顺数据");
             strokeCountView.setTextColor(Theme.DIM);
             gateSentenceView.setText("");
+            gateSentenceView.setVisibility(View.GONE);
             if (speakButton != null) {
                 speakButton.setVisibility(View.GONE);
             }
@@ -540,6 +541,10 @@ public class MainActivity extends Activity {
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
+                            // 没有造句也别留个空框：给一句静态的提示，版面不塌
+                            gateSentenceView.setText("读一读，写一写，记住这个字");
+                            gateSentenceView.setTextColor(Theme.DIM);
+                            gateSentenceView.setVisibility(View.VISIBLE);
                             playIntro(word, "");
                         }
                     });
@@ -557,6 +562,7 @@ public class MainActivity extends Activity {
                                     at + 3, at + 3 + word.length(),
                                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                         }
+                        gateSentenceView.setTextColor(Theme.TEXT_LEMON);
                         gateSentenceView.setText(spannable);
                         gateSentenceView.setVisibility(View.VISIBLE);
                         playIntro(word, sentence);
@@ -835,11 +841,11 @@ public class MainActivity extends Activity {
         for (int i = 0; i < data.strokeNames.length; i++) {
             TextView chip = Ui.text(this, (i + 1) + " " + data.strokeNames[i],
                     12f, Theme.TEXT_SOFT, Gravity.CENTER);
-            chip.setPadding(Theme.px(this, 9f), Theme.px(this, 4f),
-                    Theme.px(this, 9f), Theme.px(this, 4f));
+            chip.setPadding(Theme.dip(this, 9f), Theme.dip(this, 4f),
+                    Theme.dip(this, 9f), Theme.dip(this, 4f));
             chip.setBackground(strokeChipBg(false));
             LinearLayout.LayoutParams params = Ui.wrap();
-            params.rightMargin = Theme.px(this, 5f);
+            params.rightMargin = Theme.dip(this, 5f);
             strokeChipsRow.addView(chip, params);
             strokeChipViews.add(chip);
         }
@@ -847,7 +853,7 @@ public class MainActivity extends Activity {
     }
 
     private Drawable strokeChipBg(boolean current) {
-        float radius = Theme.px(this, 7f);
+        float radius = Theme.dip(this, 7f);
         if (current) {
             return Theme.card(0x3D7FD1FF, 0x2A7FD1FF, 0x8C7FD1FF, radius, Theme.dip(this, 1.5f));
         }
@@ -873,7 +879,7 @@ public class MainActivity extends Activity {
 
     /** 软糖按钮底: 圆角和下沿厚度都跟着版面缩放, 不再写死 28f 像素 */
     private Drawable candyButton(int fromColor, int toColor, int edgeColor) {
-        return Theme.candy(fromColor, toColor, edgeColor, Theme.px(this, 28), Theme.px(this, 6));
+        return Theme.candy(fromColor, toColor, edgeColor, Theme.dip(this, 28), Theme.dip(this, 6));
     }
 
     /** 今天额度用完 / 还在休息间隔里: 认字卡收起来, 单独一块显示原因 */
@@ -1036,8 +1042,8 @@ public class MainActivity extends Activity {
 
     private View buildContentView() {
         LinearLayout root = Ui.column(this);
-        int padH = Theme.px(this, 48f);
-        root.setPadding(padH, Theme.px(this, 27f), padH, Theme.px(this, 26f));
+        int padH = Theme.dip(this, 48f);
+        root.setPadding(padH, Theme.dip(this, 27f), padH, Theme.dip(this, 26f));
         root.setBackground(Theme.screenBackground(this));
 
         root.addView(buildGateSection());
@@ -1066,7 +1072,7 @@ public class MainActivity extends Activity {
         gateSection.addView(bar);
 
         LinearLayout.LayoutParams journeyParams = Ui.matchWidth();
-        journeyParams.topMargin = Theme.px(this, 10f);
+        journeyParams.topMargin = Theme.dip(this, 10f);
         gateJourney = Ui.journey(this, 0);
         gateSection.addView(gateJourney, journeyParams);
 
@@ -1074,7 +1080,7 @@ public class MainActivity extends Activity {
         gateStudyMain = study;
         LinearLayout.LayoutParams studyParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        studyParams.topMargin = Theme.px(this, 12f);
+        studyParams.topMargin = Theme.dip(this, 12f);
         gateSection.addView(study, studyParams);
         study.addView(buildStrokeCard());
         study.addView(buildCharCard());
@@ -1083,11 +1089,11 @@ public class MainActivity extends Activity {
         LinearLayout actions = Ui.row(this);
         actions.setGravity(Gravity.CENTER_VERTICAL);
         actions.setBackground(Theme.card(0x10FFFFFF, 0x06FFFFFF, 0x2B7FA0E0,
-                Theme.px(this, 18f), Theme.dip(this, 1f)));
-        actions.setPadding(Theme.px(this, 14f), Theme.px(this, 9f),
-                Theme.px(this, 16f), Theme.px(this, 9f));
+                Theme.dip(this, 18f), Theme.dip(this, 1f)));
+        actions.setPadding(Theme.dip(this, 14f), Theme.dip(this, 9f),
+                Theme.dip(this, 16f), Theme.dip(this, 9f));
         LinearLayout.LayoutParams actionsParams = Ui.matchWidth();
-        actionsParams.topMargin = Theme.px(this, 12f);
+        actionsParams.topMargin = Theme.dip(this, 12f);
         gateSection.addView(actions, actionsParams);
         gateActions = actions;
 
@@ -1098,8 +1104,9 @@ public class MainActivity extends Activity {
         learnedButton.setText("我学会啦，去闯关");
         learnedButton.setIncludeFontPadding(false);
         learnedButton.setFocusable(true);
-        learnedButton.setPadding(Theme.px(this, 23f), Theme.px(this, 11f),
-                Theme.px(this, 23f), Theme.px(this, 11f));
+        learnedButton.setFocusableInTouchMode(true);
+        learnedButton.setPadding(Theme.dip(this, 23f), Theme.dip(this, 11f),
+                Theme.dip(this, 23f), Theme.dip(this, 11f));
         learnedButton.setBackground(candyButton(Theme.MINT_DEEP, Theme.MINT, Theme.CARD_EDGE));
         learnedButton.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1120,13 +1127,13 @@ public class MainActivity extends Activity {
         gateWaitChip = Ui.chip(this, "还要等 39 秒", 2, GlyphView.CLOCK);
         gateWaitText = Ui.chipLabel(gateWaitChip);
         LinearLayout.LayoutParams waitParams = Ui.wrap();
-        waitParams.leftMargin = Theme.px(this, 12f);
+        waitParams.leftMargin = Theme.dip(this, 12f);
         actions.addView(gateWaitChip, waitParams);
 
         gateFooter = Ui.text(this, "", 11.5f, Theme.DIM, Gravity.END);
         LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        footerParams.leftMargin = Theme.px(this, 12f);
+        footerParams.leftMargin = Theme.dip(this, 12f);
         actions.addView(gateFooter, footerParams);
 
         gateSection.addView(buildBlockedSection());
@@ -1137,19 +1144,19 @@ public class MainActivity extends Activity {
     private View buildStrokeCard() {
         LinearLayout card = Ui.column(this);
         card.setGravity(Gravity.CENTER);
-        card.setBackground(Theme.softCard(this, Theme.px(this, 20f)));
-        card.setPadding(Theme.px(this, 14f), Theme.px(this, 14f),
-                Theme.px(this, 14f), Theme.px(this, 12f));
+        card.setBackground(Theme.softCard(this, Theme.dip(this, 20f)));
+        card.setPadding(Theme.dip(this, 14f), Theme.dip(this, 14f),
+                Theme.dip(this, 14f), Theme.dip(this, 12f));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                Theme.px(this, 280f), ViewGroup.LayoutParams.MATCH_PARENT);
-        params.rightMargin = Theme.px(this, 14f);
+                Theme.dip(this, 280f), ViewGroup.LayoutParams.MATCH_PARENT);
+        params.rightMargin = Theme.dip(this, 14f);
         card.setLayoutParams(params);
         gateStrokeCard = card;
 
         android.widget.FrameLayout gridFrame = new android.widget.FrameLayout(this);
         LinearLayout.LayoutParams gridParams = new LinearLayout.LayoutParams(
-                Theme.px(this, 210f), Theme.px(this, 210f));
-        gridParams.topMargin = Theme.px(this, 2f);
+                Theme.dip(this, 210f), Theme.dip(this, 210f));
+        gridParams.topMargin = Theme.dip(this, 2f);
         card.addView(gridFrame, gridParams);
 
         miGrid = new MiGridView(this);
@@ -1185,7 +1192,7 @@ public class MainActivity extends Activity {
 
         strokeCountView = Ui.text(this, "共 5 画", 12f, Theme.TEXT_SOFT, Gravity.CENTER);
         LinearLayout.LayoutParams countParams = Ui.wrap();
-        countParams.topMargin = Theme.px(this, 6f);
+        countParams.topMargin = Theme.dip(this, 6f);
         card.addView(strokeCountView, countParams);
 
         LinearLayout replay = pill("再看一遍笔顺", GlyphView.PLAY, Theme.TEXT_SKY);
@@ -1198,7 +1205,7 @@ public class MainActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams replayParams = Ui.wrap();
-        replayParams.topMargin = Theme.px(this, 8f);
+        replayParams.topMargin = Theme.dip(this, 8f);
         card.addView(replay, replayParams);
         return card;
     }
@@ -1206,9 +1213,9 @@ public class MainActivity extends Activity {
     /** 右边：大字 + 拼音/声调 + 听读音 + 笔顺名 + 例句 */
     private View buildCharCard() {
         LinearLayout card = Ui.column(this);
-        card.setBackground(Theme.softCard(this, Theme.px(this, 20f)));
-        card.setPadding(Theme.px(this, 14f), Theme.px(this, 10f),
-                Theme.px(this, 18f), Theme.px(this, 12f));
+        card.setBackground(Theme.softCard(this, Theme.dip(this, 20f)));
+        card.setPadding(Theme.dip(this, 14f), Theme.dip(this, 10f),
+                Theme.dip(this, 18f), Theme.dip(this, 12f));
         card.setLayoutParams(new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
@@ -1222,14 +1229,14 @@ public class MainActivity extends Activity {
         gateWordView.setIncludeFontPadding(false);
         gateWordView.setSingleLine(true);
         LinearLayout.LayoutParams wordParams = new LinearLayout.LayoutParams(
-                Theme.px(this, 150f), ViewGroup.LayoutParams.WRAP_CONTENT);
+                Theme.dip(this, 150f), ViewGroup.LayoutParams.WRAP_CONTENT);
         charRow.addView(gateWordView, wordParams);
 
         LinearLayout meta = Ui.column(this);
         meta.setGravity(Gravity.START);
         LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        metaParams.leftMargin = Theme.px(this, 14f);
+        metaParams.leftMargin = Theme.dip(this, 14f);
         charRow.addView(meta, metaParams);
 
         LinearLayout pinyinRow = Ui.row(this);
@@ -1240,11 +1247,11 @@ public class MainActivity extends Activity {
         gateToneView = Ui.strong(this, "", 11f, Theme.INK, Gravity.CENTER);
         gateToneView.setSingleLine(true);
         gateToneView.setBackground(Theme.card(Theme.LEMON, Theme.LEMON, 0,
-                Theme.px(this, 12f), 0));
-        gateToneView.setPadding(Theme.px(this, 7f), Theme.px(this, 3f),
-                Theme.px(this, 7f), Theme.px(this, 3f));
+                Theme.dip(this, 12f), 0));
+        gateToneView.setPadding(Theme.dip(this, 7f), Theme.dip(this, 3f),
+                Theme.dip(this, 7f), Theme.dip(this, 3f));
         LinearLayout.LayoutParams toneParams = Ui.wrap();
-        toneParams.leftMargin = Theme.px(this, 7f);
+        toneParams.leftMargin = Theme.dip(this, 7f);
         pinyinRow.addView(gateToneView, toneParams);
         meta.addView(pinyinRow);
 
@@ -1256,14 +1263,14 @@ public class MainActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams speakParams = Ui.wrap();
-        speakParams.topMargin = Theme.px(this, 8f);
+        speakParams.topMargin = Theme.dip(this, 8f);
         meta.addView(speakPill, speakParams);
         speakButton = speakPill;
         speakLabel = (TextView) speakPill.getChildAt(speakPill.getChildCount() - 1);
 
         TextView strokeLabel = Ui.text(this, "笔顺", 12f, Theme.DIM, Gravity.START);
         LinearLayout.LayoutParams strokeLabelParams = Ui.matchWidth();
-        strokeLabelParams.topMargin = Theme.px(this, 6f);
+        strokeLabelParams.topMargin = Theme.dip(this, 6f);
         card.addView(strokeLabel, strokeLabelParams);
 
         strokeChipsRow = Ui.row(this);
@@ -1272,24 +1279,24 @@ public class MainActivity extends Activity {
         chipsScroll.setHorizontalScrollBarEnabled(false);
         chipsScroll.addView(strokeChipsRow);
         LinearLayout.LayoutParams chipsParams = Ui.matchWidth();
-        chipsParams.topMargin = Theme.px(this, 5f);
+        chipsParams.topMargin = Theme.dip(this, 5f);
         card.addView(chipsScroll, chipsParams);
 
         card.addView(Ui.flex(this));
 
         gateSentenceView = Ui.text(this, "", 16f, Theme.TEXT_LEMON, Gravity.CENTER_VERTICAL);
         gateSentenceView.setBackground(Theme.card(0x14FFD166, 0x0CFFD166, 0x33FFD166,
-                Theme.px(this, 12f), Theme.dip(this, 1f)));
-        gateSentenceView.setPadding(Theme.px(this, 12f), Theme.px(this, 7f),
-                Theme.px(this, 12f), Theme.px(this, 7f));
+                Theme.dip(this, 12f), Theme.dip(this, 1f)));
+        gateSentenceView.setPadding(Theme.dip(this, 12f), Theme.dip(this, 7f),
+                Theme.dip(this, 12f), Theme.dip(this, 7f));
         LinearLayout.LayoutParams sentenceParams = Ui.matchWidth();
-        sentenceParams.topMargin = Theme.px(this, 8f);
+        sentenceParams.topMargin = Theme.dip(this, 8f);
         gateSentenceView.setVisibility(View.GONE);
         card.addView(gateSentenceView, sentenceParams);
 
         gateHintView = Ui.text(this, "先认一认, 再写一写", 11f, Theme.DIM, Gravity.START);
         LinearLayout.LayoutParams hintParams = Ui.matchWidth();
-        hintParams.topMargin = Theme.px(this, 6f);
+        hintParams.topMargin = Theme.dip(this, 6f);
         card.addView(gateHintView, hintParams);
         return card;
     }
@@ -1306,17 +1313,17 @@ public class MainActivity extends Activity {
         blockedSection.addView(gateTitleView);
 
         blockedBodyView = Ui.strong(this, "", 26f, Theme.TEXT, Gravity.CENTER);
-        blockedBodyView.setLineSpacing(Theme.px(this, 8f), 1f);
+        blockedBodyView.setLineSpacing(Theme.dip(this, 8f), 1f);
         LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
-                Theme.px(this, 620f), ViewGroup.LayoutParams.WRAP_CONTENT);
-        bodyParams.topMargin = Theme.px(this, 12f);
+                Theme.dip(this, 620f), ViewGroup.LayoutParams.WRAP_CONTENT);
+        bodyParams.topMargin = Theme.dip(this, 12f);
         blockedSection.addView(blockedBodyView, bodyParams);
 
         blockedHintView = Ui.text(this, "家长可以在手机上解锁，或者等倒计时结束自动关机",
                 11.5f, Theme.DIM, Gravity.CENTER);
         LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
-                Theme.px(this, 620f), ViewGroup.LayoutParams.WRAP_CONTENT);
-        hintParams.topMargin = Theme.px(this, 10f);
+                Theme.dip(this, 620f), ViewGroup.LayoutParams.WRAP_CONTENT);
+        hintParams.topMargin = Theme.dip(this, 10f);
         blockedSection.addView(blockedHintView, hintParams);
         return blockedSection;
     }
@@ -1326,11 +1333,12 @@ public class MainActivity extends Activity {
         LinearLayout pill = Ui.row(this);
         pill.setGravity(Gravity.CENTER_VERTICAL);
         pill.setFocusable(true);
+        pill.setFocusableInTouchMode(true);
         pill.setClickable(true);
-        pill.setPadding(Theme.px(this, 12f), Theme.px(this, 6f),
-                Theme.px(this, 13f), Theme.px(this, 6f));
+        pill.setPadding(Theme.dip(this, 12f), Theme.dip(this, 6f),
+                Theme.dip(this, 13f), Theme.dip(this, 6f));
 
-        float radius = Theme.px(this, 13f);
+        float radius = Theme.dip(this, 13f);
         Drawable idle = Theme.card(0x0DFFFFFF, 0x0DFFFFFF, 0x2B7FA0E0, radius,
                 Theme.dip(this, 1f));
         Drawable hot = Theme.card(0x339ADCFF, 0x1F9ADCFF, Theme.LEMON, radius,
@@ -1339,8 +1347,8 @@ public class MainActivity extends Activity {
 
         GlyphView glyph = new GlyphView(this, glyphKind, color);
         LinearLayout.LayoutParams glyphParams = new LinearLayout.LayoutParams(
-                Theme.px(this, 11f), Theme.px(this, 11f));
-        glyphParams.rightMargin = Theme.px(this, 5f);
+                Theme.dip(this, 11f), Theme.dip(this, 11f));
+        glyphParams.rightMargin = Theme.dip(this, 5f);
         pill.addView(glyph, glyphParams);
         pill.addView(Ui.text(this, label, 12.5f, color, Gravity.CENTER_VERTICAL));
         return pill;
@@ -1358,7 +1366,7 @@ public class MainActivity extends Activity {
         LinearLayout head = Ui.row(this);
         head.setGravity(Gravity.BOTTOM);
         LinearLayout.LayoutParams headParams = Ui.matchWidth();
-        headParams.topMargin = Theme.px(this, 12f);
+        headParams.topMargin = Theme.dip(this, 12f);
         statusSection.addView(head, headParams);
 
         reminderView = Ui.strong(this, "", 30f, Theme.TEXT, Gravity.START);
@@ -1371,7 +1379,7 @@ public class MainActivity extends Activity {
 
         LinearLayout metrics = Ui.row(this);
         LinearLayout.LayoutParams metricsParams = Ui.matchWidth();
-        metricsParams.topMargin = Theme.px(this, 12f);
+        metricsParams.topMargin = Theme.dip(this, 12f);
         statusSection.addView(metrics, metricsParams);
 
         metrics.addView(metricCard("单次上限", Theme.MINT, metricSessionView = valueView(Theme.MINT),
@@ -1385,11 +1393,11 @@ public class MainActivity extends Activity {
 
         LinearLayout rows = Ui.column(this);
         rows.setBackground(Theme.card(0x08FFFFFF, 0x04FFFFFF, 0x2B7FA0E0,
-                Theme.px(this, 16f), Theme.dip(this, 1f)));
-        rows.setPadding(Theme.px(this, 18f), Theme.px(this, 4f),
-                Theme.px(this, 18f), Theme.px(this, 4f));
+                Theme.dip(this, 16f), Theme.dip(this, 1f)));
+        rows.setPadding(Theme.dip(this, 18f), Theme.dip(this, 4f),
+                Theme.dip(this, 18f), Theme.dip(this, 4f));
         LinearLayout.LayoutParams rowsParams = Ui.matchWidth();
-        rowsParams.topMargin = Theme.px(this, 12f);
+        rowsParams.topMargin = Theme.dip(this, 12f);
         statusSection.addView(rows, rowsParams);
 
         rowScreenView = valueView(Theme.TEXT_SOFT);
@@ -1421,7 +1429,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         if (index > 0) {
-            params.leftMargin = Theme.px(this, 12f);
+            params.leftMargin = Theme.dip(this, 12f);
         }
         return params;
     }
@@ -1435,37 +1443,36 @@ public class MainActivity extends Activity {
     private LinearLayout metricCard(String label, int tone, TextView value, boolean withBar) {
         LinearLayout card = Ui.column(this);
         card.setBackground(Theme.card(0x10FFFFFF, 0x06FFFFFF, 0x2B7FA0E0,
-                Theme.px(this, 16f), Theme.dip(this, 1f)));
-        card.setPadding(Theme.px(this, 16f), Theme.px(this, 10f),
-                Theme.px(this, 16f), Theme.px(this, 11f));
+                Theme.dip(this, 16f), Theme.dip(this, 1f)));
+        card.setPadding(Theme.dip(this, 16f), Theme.dip(this, 10f),
+                Theme.dip(this, 16f), Theme.dip(this, 11f));
 
         LinearLayout title = Ui.row(this);
         title.setGravity(Gravity.CENTER_VERTICAL);
         GlyphView glyph = new GlyphView(this, withBar ? GlyphView.PLAY : GlyphView.CLOCK, tone);
         LinearLayout.LayoutParams glyphParams = new LinearLayout.LayoutParams(
-                Theme.px(this, 10f), Theme.px(this, 10f));
-        glyphParams.rightMargin = Theme.px(this, 4f);
+                Theme.dip(this, 10f), Theme.dip(this, 10f));
+        glyphParams.rightMargin = Theme.dip(this, 4f);
         title.addView(glyph, glyphParams);
         title.addView(Ui.text(this, label, 11f, Theme.DIM, Gravity.CENTER_VERTICAL));
         card.addView(title);
 
         LinearLayout.LayoutParams valueParams = Ui.wrap();
-        valueParams.topMargin = Theme.px(this, 3f);
+        valueParams.topMargin = Theme.dip(this, 3f);
         card.addView(value, valueParams);
 
         if (withBar) {
-            usageBarTrack = new View(this);
-            usageBarTrack.setBackground(Theme.card(0x14FFFFFF, 0x14FFFFFF, 0,
-                    Theme.px(this, 4f), 0));
             LinearLayout barRow = Ui.row(this);
+            barRow.setBackground(Theme.card(0x1AFFFFFF, 0x1AFFFFFF, 0,
+                    Theme.dip(this, 4f), 0));
             LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, Theme.px(this, 4f));
-            barParams.topMargin = Theme.px(this, 6f);
+                    ViewGroup.LayoutParams.MATCH_PARENT, Theme.dip(this, 4f));
+            barParams.topMargin = Theme.dip(this, 6f);
             card.addView(barRow, barParams);
 
             usageBarFill = new View(this);
             usageBarFill.setBackground(Theme.card(Theme.MINT, Theme.LEMON, 0,
-                    Theme.px(this, 4f), 0));
+                    Theme.dip(this, 4f), 0));
             barRow.addView(usageBarFill, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.MATCH_PARENT, 0.5f));
             View rest = new View(this);
@@ -1479,7 +1486,7 @@ public class MainActivity extends Activity {
     private void addStatusRow(LinearLayout parent, String label, TextView value, boolean divider) {
         LinearLayout row = Ui.row(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, Theme.px(this, 6f), 0, Theme.px(this, 6f));
+        row.setPadding(0, Theme.dip(this, 6f), 0, Theme.dip(this, 6f));
         row.addView(Ui.text(this, label, 12f, Theme.DIM, Gravity.START));
         row.addView(Ui.flex(this));
         row.addView(value);
@@ -1498,7 +1505,7 @@ public class MainActivity extends Activity {
         view.setTextSize(sizeSp);
         view.setTextColor(color);
         view.setGravity(gravity);
-        view.setPadding(0, Theme.px(this, 10), 0, Theme.px(this, 10));
+        view.setPadding(0, Theme.dip(this, 10), 0, Theme.dip(this, 10));
         // 只读: 不给焦点, 遥控器怎么按都动不了
         view.setFocusable(false);
         view.setClickable(false);
@@ -1549,13 +1556,15 @@ public class MainActivity extends Activity {
         long daily = DailyUsage.limitMinutes(this) * 60_000L;
         long used = DailyUsage.usedMs(this);
         if (metricSessionView != null) {
-            metricSessionView.setText(Formats.duration(session));
+            metricSessionView.setText(Prefs.limitMinutes(this) <= 0
+                    ? "不限" : Prefs.limitMinutes(this) + " 分钟");
         }
         if (metricDailyView != null) {
-            metricDailyView.setText(daily <= 0 ? "不限" : Formats.duration(daily));
+            metricDailyView.setText(DailyUsage.limitMinutes(this) <= 0
+                    ? "不限" : DailyUsage.limitMinutes(this) + " 分钟");
         }
         if (metricUsedView != null) {
-            metricUsedView.setText(Formats.duration(used));
+            metricUsedView.setText(clockText(used));
         }
         if (usageBarFill != null) {
             float ratio = daily <= 0 ? 0f : Math.min(1f, used / (float) daily);
@@ -1602,7 +1611,7 @@ public class MainActivity extends Activity {
             statusToneText.setText(tone);
             statusToneText.setTextColor(color);
             statusToneChip.setBackground(Theme.card(bg, bg, edge,
-                    Theme.px(this, 30f), Theme.dip(this, 1f)));
+                    Theme.dip(this, 30f), Theme.dip(this, 1f)));
         }
 
         PowerManager powerManager = getSystemService(PowerManager.class);
@@ -1634,6 +1643,18 @@ public class MainActivity extends Activity {
             rowVoiceView.setText(voice + " · 缓存 " + HanziVoice.cachedCount(this) + " 条");
             rowVoiceView.setTextColor(ok ? Theme.TEXT_SOFT : Theme.CORAL);
         }
+    }
+
+    /** 状态页"今日已用"用 mm:ss（超过一小时就 h:mm:ss），比"17分30秒"短 */
+    private static String clockText(long millis) {
+        long total = Math.max(0L, millis) / 1000L;
+        long hours = total / 3600L;
+        long minutes = (total % 3600L) / 60L;
+        long seconds = total % 60L;
+        if (hours > 0) {
+            return String.format(Locale.getDefault(), "%d:%02d:%02d", hours, minutes, seconds);
+        }
+        return String.format(Locale.getDefault(), "%02d:%02d", minutes, seconds);
     }
 
     private static int remainingColor(long remainingMs) {

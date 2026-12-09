@@ -136,14 +136,14 @@ public final class Theme {
         skyGlow.setShape(GradientDrawable.RECTANGLE);
         skyGlow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
         skyGlow.setColors(new int[]{0x247FD1FF, 0x007FD1FF});
-        skyGlow.setGradientRadius(Math.max(1f, px(context, 1100f)));
+        skyGlow.setGradientRadius(Math.max(1f, dip(context, 700f)));
         skyGlow.setGradientCenter(0.10f, -0.05f);
 
         GradientDrawable grapeGlow = new GradientDrawable();
         grapeGlow.setShape(GradientDrawable.RECTANGLE);
         grapeGlow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
         grapeGlow.setColors(new int[]{0x22A78BFA, 0x00A78BFA});
-        grapeGlow.setGradientRadius(Math.max(1f, px(context, 900f)));
+        grapeGlow.setGradientRadius(Math.max(1f, dip(context, 600f)));
         grapeGlow.setGradientCenter(0.94f, 1.08f);
 
         return new LayerDrawable(new Drawable[]{base, skyGlow, grapeGlow});

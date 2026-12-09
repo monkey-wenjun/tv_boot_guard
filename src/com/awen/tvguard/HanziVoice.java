@@ -22,6 +22,8 @@ import java.net.URLEncoder;
 final class HanziVoice {
 
     private static final int TIMEOUT_MS = 8000;
+    /** 整句第一次合成比单字慢（服务端要等豆包），给 20 秒，别让"句子没下到"成常态 */
+    private static final int SENTENCE_AUDIO_TIMEOUT_MS = 20000;
     /** 造句要等大模型，给它宽松点（首次冷启动可能 3~8 秒） */
     private static final int SENTENCE_TIMEOUT_MS = 25000;
     private static MediaPlayer player;
@@ -135,7 +137,7 @@ final class HanziVoice {
             return false;
         }
         File sentenceFile = sentence == null || sentence.isEmpty()
-                ? null : download(context, "text", sentence);
+                ? null : download(context, "text", sentence, SENTENCE_AUDIO_TIMEOUT_MS);
         if (gen != generation) {
             // 下载这几秒里页面把声音收掉了：这一段就别起播了（也不回调，链条到此为止）
             Log.i(Config.TAG, "读音已被收掉，放弃播放: " + word);
@@ -143,8 +145,9 @@ final class HanziVoice {
             return false;
         }
         owner = context;
-        Log.i(Config.TAG, "读音文件: 字 " + wordFile.length() + "B"
-                + (sentenceFile == null ? "，句子没下到" : "，句 " + sentenceFile.length() + "B"));
+        Log.i(Config.TAG, "读音文件: " + wordFile.length() + "B"
+                + (sentence == null || sentence.isEmpty()
+                        ? "" : (sentenceFile == null ? "，句子没下到" : "，句 " + sentenceFile.length() + "B")));
         final Runnable done = new Runnable() {
             @Override
             public void run() {
@@ -185,6 +188,10 @@ final class HanziVoice {
     }
 
     private static File download(Context context, String key, String value) {
+        return download(context, key, value, TIMEOUT_MS);
+    }
+
+    private static File download(Context context, String key, String value, int readTimeoutMs) {
         String base = Prefs.cloudUrl(context);
         String token = Prefs.cloudToken(context);
         if (base == null || base.isEmpty() || token == null || token.isEmpty()) {
@@ -202,7 +209,8 @@ final class HanziVoice {
         String name = "v2-" + Integer.toHexString((key + "|" + value).hashCode()) + ".wav";
         File file = new File(dir, name);
         if (file.length() > 0) {
-            return file;   // 本地已有
+            lastStatus = "正常";   // 本地已有：不下载也算读音正常
+            return file;
         }
         File temp = new File(dir, name + ".part");
         try {
@@ -210,7 +218,7 @@ final class HanziVoice {
                     + key + "=" + URLEncoder.encode(value, "UTF-8");
             HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
             connection.setConnectTimeout(TIMEOUT_MS);
-            connection.setReadTimeout(TIMEOUT_MS);
+            connection.setReadTimeout(readTimeoutMs);
             connection.setRequestProperty("X-TvGuard-Token", token);
             int code = connection.getResponseCode();
             if (code != 200) {

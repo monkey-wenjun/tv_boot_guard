@@ -66,6 +66,27 @@
   就自己放行(2026-10-04 修的: 以前会每看完一轮闪一下接着看, 单次额度等于白设)。
 - 家长自己发起的关机(调试指令 `--ez shutdown_now true`)仍然真关, 那条路不给解锁。
 
+## 界面 (2026-12 重做)
+
+四个界面按 `design/index.html` 重画了一遍（那是个可以直接在浏览器里按方向键试玩的
+设计稿，10 屏 1920×1080 画布，含配色/字号/焦点规范）：
+
+| 页面 | 类 | 新版面 |
+|------|----|--------|
+| 开机问答 | `HabitQuizActivity` | 顶栏 + 问候 + 进度点 + 问题卡；答「没有」时选项变灰、多一条倒计时 |
+| 认字页 | `MainActivity.buildGateSection` | 左米字格笔顺 / 右大字+拼音+笔顺药丸+例句 / 底部「我学会啦」行动条 |
+| 认字闯关 | `StudyQuizActivity` | 三步进度 + 圆形重听键 + 161dp 大字方块 + 居中的通关页 |
+| 到点提示 | `NoticeActivity` | 月亮 + 大字标题 + 大倒计时（mm:ss）+ 次要位置的家长解锁 + 两步面板 |
+| 状态页 | `MainActivity.buildStatusSection` | 三张指标卡 + 明细行（含「读音」自检） |
+
+几条硬规则：
+
+- **焦点**：只有遥控器，孩子坐 3 米外。所有可点元素聚焦时换亮色底 + 柠檬描边 +
+  放大 1.045，`Ui.candyButton/optionCard/attachFocus` 统一处理。
+- **尺寸**：设计稿里的 px 数值 / 2 就是这里的 dp/sp（`Theme.dip` / `Theme.sp`），
+  720p 和 1080p 电视上比例一致。
+- 界面上的字、按钮逻辑、锁键、计时都没动，只换了画法和排版。
+
 ## 认字页 (每天一个字)
 
 孩子要认的今天的字摆在第一屏, 认完、按"我学会啦"才给看哔哩哔哩。页面上除了大字, 还有:
@@ -526,6 +547,45 @@ OV_FEED_SUDO=1 ov-ssh 46 'sudo -S -p "" systemctl status tvguard'   # 连远端 
 
 新人名改 `Config.WATCHER_NAME` 即可。小孩在电视上无法改时间, 遥控器也没有入口。
 
+### 读音不响 / 一个字都不念 (2026-12)
+
+读音和造句都走云端（`/api/voice`、`/api/sentence`），电视这边只做缓存。**这条链路
+以前是静音降级的**：口令没配、HTTP 403、TTS 挂了，电视上就是安安静静一个字不念，
+界面上完全看不出来。现在把原因留在了两个地方：
+
+```bash
+curl "http://<电视>:8799/status?token=awen-tv-guard" | grep -E 'cloud|voice'
+# cloud=已配置 / cloud=没配
+# voice=正常（缓存 16 条） / 没配云端 / HTTP 403 / 下载出错 / 播放失败
+```
+
+电视状态页（家长能看到的那个只读页）最后一行也有「读音」，内容一样。
+
+- `cloud=没配`：App 的云端地址/口令丢了（重装、清数据、换服务器之后最常见）。
+  一条命令写回去（口令从 `~/.config/secrets/tvguard-admin-token.txt` 读，只经
+  curl 的 stdin，不进 argv/日志）：
+
+  ```bash
+  tools/tv-cloud.sh                 # 默认 192.168.1.128:5555（无线 adb）
+  tools/tv-cloud.sh 192.168.1.162   # 换局域网地址
+  ```
+
+  写完等一分钟，电视会自己拉配置，`voice` 变「正常」。
+- `voice=HTTP 403`：服务器不认这台电视的口令 → 同上，重新写一次。
+- `voice=HTTP 503`：服务器在，但豆包语音没配/额度用完了 —— 先在本机验证：
+
+  ```bash
+  curl -sS -o /tmp/v.wav -w '%{http_code} %{content_type}\n' \
+       -H "X-Tv-Guard-Token: $TOKEN" "https://tvguard.awen.me/api/voice?w=千"
+  ```
+
+  200 + `audio/wav` 说明服务端没问题，回去查电视的 `cloud`。
+- `voice=下载出错 / 播放失败`：网络或这台 ROM 的解码问题，看 `adb logcat | grep TvGuard`。
+
+2026-12 这次就是第一种：服务端记录显示电视从 11-28 09:01 起就没再上报过，prefs 里
+的 `cloud_url/cloud_token` 丢了。服务端 TTS 一直是好的（现场用生僻字「龘」合成了
+86 KB WAV 验证）。
+
 ### 手机端 (phone/)
 
 `phone/` 是家长端 App(包名 `com.awen.tvguard.remote`), 装完打开就是这个流程:
@@ -607,8 +667,9 @@ tools/tv-key.sh 26        # 也可以直接给 keycode
 ./build.sh 1.1        # 产物在 build/tv_boot_guard_1.1.apk
 ```
 
-编译固定使用 JDK 17 (Android 需要 `android.jar` 作为 bootclasspath, JDK 27 已
-不支持 `-source 8`)。可用 `JAVA_HOME_17` 环境变量覆盖路径。
+编译固定使用 JDK 17 (Android 需要 `android.jar` 作为 bootclasspath；JDK 21 编出来的
+class 会让 d8 直接崩)。`build.sh` 会自动在 `~/.local/share/mise/installs/java/temurin-17*`
+和 `/usr/lib/jvm/java-17*` 里找，也可以用 `JAVA_HOME_17` 指定。
 
 ## 安装与授权
 
