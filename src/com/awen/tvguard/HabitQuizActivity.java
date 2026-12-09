@@ -183,6 +183,9 @@ public class HabitQuizActivity extends Activity {
 
     private View buildUi() {
         LinearLayout root = Ui.column(this);
+        // 整页内容水平居中：问题卡是固定宽度，根布局不加这条会贴在左边，
+        // 标题/进度点看着就"没对齐"（机主 2026-12-10 反馈）
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
         root.setBackground(Theme.screenBackground(this));
         int padH = Theme.dip(this, 48f);
         root.setPadding(padH, Theme.dip(this, 27f), padH, Theme.dip(this, 26f));

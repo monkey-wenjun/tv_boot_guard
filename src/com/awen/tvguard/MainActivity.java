@@ -2,6 +2,8 @@ package com.awen.tvguard;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.Typeface;
@@ -18,10 +20,16 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.Locale;
 
 /**
@@ -91,6 +99,8 @@ public class MainActivity extends Activity {
     private StrokeOrderView gateStrokeView;
     private LinearLayout speakButton;
     private TextView speakLabel;
+    /** 字卡右边的 AI 配图（没有图就 GONE） */
+    private ImageView wordPicture;
     /** 读音。电视上不一定有中文语音包, 没有就把按钮标出来 */
     private TextToSpeech tts;
     private boolean ttsReady;
@@ -490,6 +500,9 @@ public class MainActivity extends Activity {
             strokeCountView.setTextColor(Theme.DIM);
             gateSentenceView.setText("");
             gateSentenceView.setVisibility(View.GONE);
+            if (wordPicture != null) {
+                wordPicture.setVisibility(View.GONE);
+            }
             if (speakButton != null) {
                 speakButton.setVisibility(View.GONE);
             }
@@ -505,6 +518,7 @@ public class MainActivity extends Activity {
         strokeCountView.setTextColor(Theme.TEXT_SOFT);
         strokeCountView.setText("共 " + data.strokeCount() + " 画");
         buildStrokeChips(data);
+        loadWordPicture(word);
         // 依次念：引导语 → 造句引子 + 例句 → 鼓励，然后直接开始写（边写边念笔名）
         introPrompt = who() + "，今天我们要认的字是" + word + "，跟着我念三遍，" + word + "，" + word
                 + "，" + word + "。";
@@ -877,6 +891,74 @@ public class MainActivity extends Activity {
     /** 软糖按钮底: 圆角和下沿厚度都跟着版面缩放, 不再写死 28f 像素 */
     private Drawable candyButton(int fromColor, int toColor, int edgeColor) {
         return Theme.candy(fromColor, toColor, edgeColor, Theme.dip(this, 28), Theme.dip(this, 6));
+    }
+
+    /**
+     * 右边那张识字配图：按字的码点去 file.awen.me 取，取到就显示、取不到就保持隐藏。
+     * 本地按字缓存，同一个字只下一次。
+     */
+    private void loadWordPicture(final String word) {
+        if (wordPicture == null || word == null || word.isEmpty()) {
+            return;
+        }
+        wordPicture.setVisibility(View.GONE);
+        wordPicture.setImageDrawable(null);
+        final String code = String.format(Locale.US, "%04x", (int) word.charAt(0));
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final Bitmap bitmap = fetchWordPicture(word, code);
+                if (bitmap == null) {
+                    return;
+                }
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (gateWordView == null
+                                || !word.equals(String.valueOf(gateWordView.getText()))
+                                || wordPicture == null) {
+                            return;
+                        }
+                        wordPicture.setImageBitmap(bitmap);
+                        wordPicture.setVisibility(View.VISIBLE);
+                    }
+                });
+            }
+        }, "word-picture").start();
+    }
+
+    private Bitmap fetchWordPicture(String word, String code) {
+        File dir = new File(getCacheDir(), "pictures");
+        if (!dir.exists() && !dir.mkdirs()) {
+            return null;
+        }
+        File file = new File(dir, code + ".jpg");
+        if (file.length() == 0) {
+            try {
+                URL url = new URL(Config.PICTURE_BASE + code + ".jpg");
+                HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+                connection.setConnectTimeout(6000);
+                connection.setReadTimeout(8000);
+                if (connection.getResponseCode() != 200) {
+                    return null;
+                }
+                try (InputStream in = connection.getInputStream();
+                     FileOutputStream out = new FileOutputStream(file)) {
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = in.read(buffer)) > 0) {
+                        out.write(buffer, 0, read);
+                    }
+                }
+            } catch (Throwable t) {
+                Log.i(Config.TAG, "识字配图没有/取不到: " + word + " (" + t + ")");
+                if (file.exists() && file.length() == 0) {
+                    file.delete();
+                }
+                return null;
+            }
+        }
+        return BitmapFactory.decodeFile(file.getAbsolutePath());
     }
 
     /** 今天额度用完 / 还在休息间隔里: 认字卡收起来, 单独一块显示原因 */
@@ -1264,6 +1346,18 @@ public class MainActivity extends Activity {
         meta.addView(speakPill, speakParams);
         speakButton = speakPill;
         speakLabel = (TextView) speakPill.getChildAt(speakPill.getChildCount() - 1);
+
+        // 右边的 AI 配图：浅色圆角卡片，图到之前先不占位
+        wordPicture = new ImageView(this);
+        wordPicture.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        wordPicture.setClipToOutline(true);
+        wordPicture.setBackground(Theme.card(0xFFFBF6EA, 0xFFF1E8D6, 0x33FFFFFF,
+                Theme.dip(this, 16f), 0));
+        wordPicture.setVisibility(View.GONE);
+        LinearLayout.LayoutParams pictureParams = new LinearLayout.LayoutParams(
+                Theme.dip(this, 148f), Theme.dip(this, 148f));
+        pictureParams.leftMargin = Theme.dip(this, 14f);
+        charRow.addView(wordPicture, pictureParams);
 
         TextView strokeLabel = Ui.text(this, "笔顺", 12f, Theme.DIM, Gravity.START);
         LinearLayout.LayoutParams strokeLabelParams = Ui.matchWidth();

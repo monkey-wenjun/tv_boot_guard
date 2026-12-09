@@ -123,6 +123,12 @@ final class Config {
     /** 老名字，留着只是兼容旧代码里的引用 */
     static final String WATCHER_NAME = DEFAULT_WATCHER_NAME;
 
+    /**
+     * 识字配图（AI 生成，按字缓存）。文件名是字的 Unicode 码点，比如 虫 U+866B -> 866b.jpg。
+     * 没有图的字直接 404，认字页就不显示那块 —— 不挡认字流程。
+     */
+    static final String PICTURE_BASE = "https://file.awen.me/tvguard/pictures/";
+
     /** 手机 App 通过局域网改设置的端口 */
     static final int REMOTE_PORT = 8799;
     /** 简易口令, 免得同一局域网里别的设备随手就能改 */

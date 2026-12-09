@@ -445,6 +445,11 @@ BootAd: play MovieAnimation: /system/media/default_bootanimation.zip
   `study_learned_date` 清掉、孩子还得重认一遍。修法见
   `StudyWords.serverRotationWord` + `todayKey`(取"服务端日期"和"本机日期"里
   较晚的那天);
+- **识字配图**(2026-12-10): 认字页大字右边一块 148dp 的圆角图，按字的 Unicode
+  码点从 `https://file.awen.me/tvguard/pictures/<码点>.jpg` 取（虫 U+866B -> 866b.jpg），
+  取不到就整块隐藏，不挡认字；本地按字缓存。图用 `tools/gen-pictures.py` 生成：
+  `python3 tools/gen-pictures.py --word 虫`（豆包网页接口优先，被限流时
+  `--engine pollinations` 走免密钥接口，1 张/45 秒；生成后裁掉水印、去 EXIF 再传 COS）；
 - **认字闯关三题不重复**(2026-12-10): ①听音选字 ②看字选拼音 ③看拼音选字;
   ①③ 的干扰项优先从"已经认过的字"里挑(`Prefs.learnedWords`, 认完一个字就记一笔),
   历史不够就用最近 30 天的轮换字补(`StudyWords.recentWords`), 不再拿没见过的字凑数;
