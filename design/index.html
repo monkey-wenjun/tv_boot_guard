@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>电视看护 · UI 重构设计稿</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="shell">
+
+  <header class="shell-head">
+    <div>
+      <p class="shell-eyebrow">tv_boot_guard · redesign</p>
+      <h1 class="shell-title">电视看护 · 界面重构设计稿</h1>
+      <p class="shell-sub">
+        10 个页面，全部按 1920×1080 电视画布排版。点任意画面可全屏试玩：
+        用方向键移动焦点、Enter 确认、Esc 退出 —— 和电视遥控器的操作一致。
+      </p>
+    </div>
+    <div class="shell-badge">点画面进入全屏试玩 &nbsp;·&nbsp; <b>← →</b> 聚焦 &nbsp;·&nbsp; <b>Enter</b> 确认</div>
+  </header>
+
+  <!-- 设计原则 -->
+  <div class="grid-notes">
+    <div class="note">
+      <h3><span class="num">1</span>焦点必须隔 3 米也看得见</h3>
+      <p>只有遥控器，没有鼠标。焦点态改成「柠檬色双环 + 轻微放大 + OK 键角标」，
+        孩子不用猜按确定会发生什么。</p>
+    </div>
+    <div class="note">
+      <h3><span class="num">2</span>一屏只做一件事</h3>
+      <p>原来一页里同时塞了大字、笔顺、拼音、例句、按钮、状态栏。
+        现在拆成「看字 → 写笔顺 → 闯关 → 看动画」四拍，每屏只有一个主动作。</p>
+    </div>
+    <div class="note">
+      <h3><span class="num">3</span>童趣，但不幼稚</h3>
+      <p>保留原有夜空色板做成体系：深夜蓝底 + 柠檬 / 薄荷 / 天蓝 / 珊瑚四种语义色，
+        大圆角、柔光、星空点缀，不加无意义插画。</p>
+    </div>
+  </div>
+
+  <!-- 设计 token -->
+  <div class="tokens">
+    <div class="tokens-group">
+      <span class="tokens-label">Palette</span>
+      <span class="swatch"><i style="background:#080d20"></i>夜空 #080D20</span>
+      <span class="swatch"><i style="background:#141d3b"></i>卡片 #141D3B</span>
+      <span class="swatch"><i style="background:#ffd166"></i>柠檬 #FFD166</span>
+      <span class="swatch"><i style="background:#3fd06a"></i>薄荷 #3FD06A</span>
+      <span class="swatch"><i style="background:#7fd1ff"></i>天蓝 #7FD1FF</span>
+      <span class="swatch"><i style="background:#ff8e86"></i>珊瑚 #FF8E86</span>
+      <span class="swatch"><i style="background:#a78bfa"></i>葡萄 #A78BFA</span>
+    </div>
+    <div class="tokens-group">
+      <span class="tokens-label">Type</span>
+      <span class="type-scale"><b>字 300</b> · 问题 68 · 标题 56 · 正文 30–34 · 提示 24</span>
+    </div>
+    <div class="tokens-group">
+      <span class="tokens-label">Focus</span>
+      <span class="type-scale">柠檬双环 12px · 放大 1.045 · OK 角标</span>
+    </div>
+  </div>
+
+  <p class="section-label">孩子会看到的页面</p>
+  <div class="gallery" id="gallery">
+
+    <!-- ══════════════ S1 开机问答 ══════════════ -->
+    <figure class="frame" data-screen="s1">
+      <div class="tv">
+        <section class="tv-screen s-habit" id="s1">
+          <div class="topbar">
+            <div class="brand">
+              <span class="brand-mark"></span>
+              <span class="brand-name">电视看护</span>
+            </div>
+            <div class="topbar-side">
+              <span class="chip chip-quiet">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                7:42 周三
+              </span>
+            </div>
+          </div>
+
+          <div class="habit-head">
+            <span class="eyebrow">早上好，小宇</span>
+            <h1 class="h1">出门前，先回答三个小问题</h1>
+            <div class="habit-dots"><i class="on"></i><i></i><i></i></div>
+          </div>
+
+          <div class="qcard">
+            <div class="q-illu">
+              <svg viewBox="0 0 64 64" fill="none" stroke="#FFD166" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 34h46c0 12.5-9.4 21-23 21S9 46.5 9 34z" fill="rgba(255,209,102,.16)"/>
+                <path d="M5 34h54"/>
+                <path d="M25 25c0-4.5 4-4.5 4-9" opacity=".85"/>
+                <path d="M35 25c0-4.5 4-4.5 4-9" opacity=".85"/>
+              </svg>
+            </div>
+            <h2 class="q-text">请问你今天吃完早饭了吗？</h2>
+            <p class="q-sub">吃完饭才有力气玩哦</p>
+
+            <div class="choices">
+              <button class="choice primary f is-focus" data-goto="s1">是<span class="okbadge">OK</span></button>
+              <button class="choice ghost f" data-goto="s2">没有<span class="okbadge">OK</span></button>
+            </div>
+
+            <p class="q-feedback"></p>
+          </div>
+
+          <footer class="hint">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="7" width="20" height="11" rx="4"/><path d="M7 12h.01M11 12h.01M15 12h2"/></svg>
+            左右选择，按 OK 确认 · 题目会自动念出来
+          </footer>
+        </section>
+      </div>
+      <figcaption>
+        <span class="cap-index">01</span>
+        <div class="cap-text">
+          <h4>开机问答 · 第 1 题</h4>
+          <p>问题用「大字 + 一个大图标」呈现，选项只剩两个；右上角不再堆状态信息。</p>
+        </div>
+      </figcaption>
+    </figure>
+
+    <!-- ══════════════ S2 答"没有"被锁 ══════════════ -->
+    <figure class="frame" data-screen="s2">
+      <div class="tv">
+        <section class="tv-screen s-habit" id="s2">
+          <div class="topbar">
+            <div class="brand">
+              <span class="brand-mark"></span>
+              <span class="brand-name">电视看护</span>
+            </div>
+            <div class="topbar-side">
+              <span class="chip chip-quiet">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                7:42 周三
+              </span>
+            </div>
+          </div>
+
+          <div class="habit-head">
+            <span class="eyebrow">早上好，小宇</span>
+            <h1 class="h1">出门前，先回答三个小问题</h1>
+            <div class="habit-dots"><i class="on"></i><i></i><i></i></div>
+          </div>
+
+          <div class="qcard">
+            <div class="q-illu" style="background:radial-gradient(circle at 34% 28%,rgba(255,142,134,.26),rgba(255,142,134,.06) 62%,transparent 70%);box-shadow:inset 0 0 0 2px rgba(255,142,134,.3)">
+              <svg viewBox="0 0 64 64" fill="none" stroke="#FF8E86" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 34h46c0 12.5-9.4 21-23 21S9 46.5 9 34z" fill="rgba(255,142,134,.14)"/>
+                <path d="M5 34h54"/>
+                <path d="M25 25c0-4.5 4-4.5 4-9" opacity=".7"/>
+                <path d="M35 25c0-4.5 4-4.5 4-9" opacity=".7"/>
+              </svg>
+            </div>
+            <h2 class="q-text">请问你今天吃完早饭了吗？</h2>
+            <p class="q-sub" style="color:#ffc9c4">还没做完呀，先去把早饭吃完，吃完再按「是」</p>
+
+            <div class="choices dimmed">
+              <button class="choice primary f">是</button>
+              <button class="choice ghost f">没有</button>
+            </div>
+
+            <div class="lockline">
+              <span class="ring" style="--p:78"><b>47</b></span>
+              两分钟后再来回答 · 这段时间先去做该做的事
+            </div>
+          </div>
+
+          <footer class="hint">回答「没有」不会退出，但这一题要等倒计时结束才能重答</footer>
+        </section>
+      </div>
+      <figcaption>
+        <span class="cap-index">02</span>
+        <div class="cap-text">
+          <h4>开机问答 · 答「没有」之后</h4>
+          <p>把原来的纯文字提示换成「原因 + 锁定倒计时环」，两个选项同时变灰，孩子一眼知道现在按不动。</p>
+        </div>
+      </figcaption>
+    </figure>
+
+    <!-- ══════════════ S3 认字页 ══════════════ -->
+    <figure class="frame" data-screen="s3">
+      <div class="tv">
+        <section class="tv-screen" id="s3">
+          <div class="topbar">
+            <div class="brand">
+              <span class="brand-mark"></span>
+              <span class="brand-name">今天的字</span>
+            </div>
+            <div class="topbar-side">
+              <span class="chip chip-mint">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                今天还可以看 30:00
+              </span>
+            </div>
+          </div>
+
+          <div class="journey">
+            <span class="step now"><b>1</b>认字</span>
+            <span class="step"><b>2</b>闯关</span>
+            <span class="step"><b>3</b>看动画</span>
+          </div>
+
+          <div class="study-main">
+            <div class="grid-card">
+              <div class="mi-grid">
+                <span class="mi-char">皮</span>
+              </div>
+              <div class="stroke-count"><b>3</b><span>/ 5 画 · 正在写「竖」</span></div>
+              <button class="playbtn">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>
+                再看一遍笔顺
+              </button>
+            </div>
+
+            <div class="char-card card">
+              <div class="char-top">
+                <div class="char-big">皮</div>
+                <div class="char-meta">
+                  <div class="pinyin-row">
+                    <span class="pinyin">pí</span>
+                    <span class="tone">第二声</span>
+                  </div>
+                  <button class="speak-btn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4z" fill="currentColor" opacity=".9"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+                    听读音
+                  </button>
+                </div>
+              </div>
+
+              <p class="stroke-label">共 5 画，跟着一起数</p>
+              <div class="stroke-chips">
+                <span class="stroke-chip"><i>1</i>横钩</span>
+                <span class="stroke-chip"><i>2</i>撇</span>
+                <span class="stroke-chip now"><i>3</i>竖</span>
+                <span class="stroke-chip"><i>4</i>横撇</span>
+                <span class="stroke-chip"><i>5</i>捺</span>
+              </div>
+
+              <div class="sentence"><span class="label">例句</span>我的<em>皮</em>球滚到桌子底下了。</div>
+
+              <p class="char-note">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M14 6l4 4"/></svg>
+                笔顺会一笔一笔写出来，跟着念笔名
+              </p>
+            </div>
+          </div>
+
+          <div class="study-actions">
+            <button class="candy f is-focus" data-goto="s4">
+              我学会啦，去闯关
+              <span class="okbadge">OK</span>
+            </button>
+            <span class="countdown-chip">
+              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#FFD166" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              还要等 <b>39</b> 秒
+            </span>
+            <span class="hint">先看、再写，认完这个字就能看电视</span>
+          </div>
+        </section>
+      </div>
+      <figcaption>
+        <span class="cap-index">03</span>
+        <div class="cap-text">
+          <h4>认字页</h4>
+          <p>左侧米字格放笔顺动画，右侧只留「字 / 拼音 / 笔顺名 / 例句」；顶部加三步进度，孩子知道还差几步。</p>
+        </div>
+      </figcaption>
+    </figure>
+
+    <!-- ══════════════ S4 认字闯关 ══════════════ -->
+    <figure class="frame" data-screen="s4">
+      <div class="tv">
+        <section class="tv-screen" id="s4">
+          <div class="topbar">
+            <div class="brand">
+              <span class="brand-mark"></span>
+              <span class="brand-name">认字闯关</span>
+            </div>
+            <div class="topbar-side">
+              <span class="chip chip-lemon">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l2.9 6.1 6.7.9-4.9 4.6 1.2 6.6L12 17.7 6.1 20.8l1.2-6.6L2.4 9.6l6.7-.9z"/></svg>
+                第 1 题 / 共 3 题
+              </span>
+            </div>
+          </div>
+
+          <div class="journey">
+            <span class="step done"><b>1</b>认字</span>
+            <span class="step now"><b>2</b>闯关</span>
+            <span class="step"><b>3</b>看动画</span>
+          </div>
+
+          <div class="quiz-main">
+            <div class="quiz-head">
+              <h1 class="quiz-q">听一听，哪个是它？</h1>
+              <button class="sound-btn f">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9h3.6L13 5v14l-5.4-4H4z"/><path d="M16.5 8.2a5.4 5.4 0 0 1 0 7.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                <span class="okbadge">OK</span>
+              </button>
+            </div>
+
+            <div class="quiz-stars">
+              <span class="stars">
+                <svg class="off" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l2.9 6.1 6.7.9-4.9 4.6 1.2 6.6L12 17.7 6.1 20.8l1.2-6.6L2.4 9.6l6.7-.9z"/></svg>
+                <svg class="off" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l2.9 6.1 6.7.9-4.9 4.6 1.2 6.6L12 17.7 6.1 20.8l1.2-6.6L2.4 9.6l6.7-.9z"/></svg>
+                <svg class="off" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l2.9 6.1 6.7.9-4.9 4.6 1.2 6.6L12 17.7 6.1 20.8l1.2-6.6L2.4 9.6l6.7-.9z"/></svg>
+              </span>
+              答对两题就通关
+            </div>
+
+            <div class="options4">
+              <button class="opt4 f is-focus" data-goto="s6">千<span class="okbadge">OK</span></button>
+              <button class="opt4 f" data-act="wrong">干</button>
+              <button class="opt4 f">午</button>
+              <button class="opt4 f">牛</button>
+            </div>
+
+            <p class="quiz-feedback"></p>
+          </div>
+
+          <footer class="hint">左右移动，按 OK 选这个字</footer>
+        </section>
+      </div>
+      <figcaption>
+        <span class="cap-index">04</span>
+        <div class="cap-text">
+          <h4>认字闯关 · 听音选字</h4>
+          <p>四选一改成 300px 大方块，声调用图形化播放键；星级和题号合并成一个胶囊，不再两行小字。</p>
+        </div>
+      </figcaption>
+    </figure>
+
+    <!-- ══════════════ S5 闯关答错 ══════════════ -->
+    <figure class="frame" data-screen="s5">
+      <div class="tv">
+        <section class="tv-screen" id="s5">
+          <div class="topbar">
+            <div class="brand">
+              <span class="brand-mark"></span>
+              <span class="brand-name">认字闯关</span>
+            </div>
+            <div class="topbar-side">
+              <span class="chip chip-lemon">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l2.9 6.1 6.7.9-4.9 4.6 1.2 6.6L12 17.7 6.1 20.8l1.2-6.6L2.4 9.6l6.7-.9z"/></svg>
+                第 1 题 / 共 3 题
+              </span>
+            </div>
+          </div>
+
+          <div class="journey">
+            <span class="step done"><b>1</b>认字</span>
+            <span class="step now"><b>2</b>闯关</span>
+            <span class="step"><b>3</b>看动画</span>
+          </div>
+
+          <div class="quiz-main">
+            <div class="quiz-head">
+              <h1 class="quiz-q">听一听，哪个是它？</h1>
+              <button class="sound-btn f">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9h3.6L13 5v14l-5.4-4H4z"/><path d="M16.5 8.2a5.4 5.4 0 0 1 0 7.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                <span class="okbadge">OK</span>
+              </button>
+            </div>
+
+            <div class="quiz-stars">
+              <span class="stars">
+                <svg class="off" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l2.9 6.1 6.7.9-4.9 4.6 1.2 6.6L12 17.7 6.1 20.8l1.2-6.6L2.4 9.6l6.7-.9z"/></svg>
+                <svg class="off" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l2.9 6.1 6.7.9-4.9 4.6 1.2 6.6L12 17.7 6.1 20.8l1.2-6.6L2.4 9.6l6.7-.9z"/></svg>
+                <svg class="off" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l2.9 6.1 6.7.9-4.9 4.6 1.2 6.6L12 17.7 6.1 20.8l1.2-6.6L2.4 9.6l6.7-.9z"/></svg>
+              </span>
+              答对两题就通关
+            </div>
+
+            <div class="options4">
+              <button class="opt4 f" data-goto="s6">千</button>
+              <button class="opt4 wrong" data-act="wrong">干</button>
+              <button class="opt4 f">午</button>
+              <button class="opt4 f is-focus">牛<span class="okbadge">OK</span></button>
+            </div>
+
+            <p class="quiz-feedback" style="color:#FF8E86">再想想～不着急，慢慢选</p>
+          </div>
+
+          <footer class="hint">答错不扣命，换一个再选就行</footer>
+        </section>
+      </div>
+      <figcaption>
+        <span class="cap-index">05</span>
+        <div class="cap-text">
+          <h4>认字闯关 · 答错</h4>
+          <p>错的字变珊瑚色并轻微抖一下，答案不揭晓、还能继续选；提示语放在选项下方固定位置，不跳动。</p>
+        </div>
+      </figcaption>
+    </figure>
+
+    <!-- ══════════════ S6 闯关通过 ══════════════ -->
+    <figure class="frame" data-screen="s6">
+      <div class="tv">
+        <section class="tv-screen" id="s6">
+          <div class="topbar">
+            <div class="brand">
+              <span class="brand-mark"></span>
+              <span class="brand-name">认字闯关</span>
+            </div>
+            <div class="topbar-side">
+              <span class="chip chip-mint">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+                今天认过的字：皮
+              </span>
+            </div>
+          </div>
+
+          <div class="pass-wrap">
+            <div class="pass-glow"></div>
+            <div class="confetti">
+              <i style="left:12%;top:18%;background:#FFD166;--r:24deg"></i>
+              <i style="left:22%;top:58%;background:#7FD1FF;--r:-12deg"></i>
+              <i style="left:76%;top:14%;background:#A78BFA;--r:38deg"></i>
+              <i style="left:86%;top:52%;background:#3FD06A;--r:-28deg"></i>
+              <i style="left:8%;top:70%;background:#FF8E86;--r:12deg"></i>
+              <i style="left:90%;top:28%;background:#FFD166;--r:-40deg"></i>
+              <i style="left:34%;top:8%;background:#7FD1FF;--r:52deg"></i>
+              <i style="left:64%;top:6%;background:#FF8E86;--r:-18deg"></i>
+              <i style="left:16%;top:82%;background:#A78BFA;--r:30deg"></i>
+              <i style="left:72%;top:78%;background:#FFD166;--r:-56deg"></i>
+              <i style="left:96%;top:66%;background:#3FD06A;--r:18deg"></i>
+            </div>
+
+            <div class="pass-stars">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l2.9 6.1 6.7.9-4.9 4.6 1.2 6.6L12 17.7 6.1 20.8l1.2-6.6L2.4 9.6l6.7-.9z"/></svg>
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l2.9 6.1 6.7.9-4.9 4.6 1.2 6.6L12 17.7 6.1 20.8l1.2-6.6L2.4 9.6l6.7-.9z"/></svg>
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l2.9 6.1 6.7.9-4.9 4.6 1.2 6.6L12 17.7 6.1 20.8l1.2-6.6L2.4 9.6l6.7-.9z"/></svg>
+            </div>
+
+            <h1 class="pass-title">太厉害了！</h1>
+            <p class="pass-sub">今天的电视额度，解锁啦</p>
+
+            <div class="pass-next">
+              <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#3FD06A" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              <b>3</b> 秒后开始播放，先坐好哦
+            </div>
+          </div>
+        </section>
+      </div>
+      <figcaption>
+        <span class="cap-index">06</span>
+        <div class="cap-text">
+          <h4>闯关通过</h4>
+          <p>把「去看看吧」改成明确的「电视额度解锁」；自动播放前给 3 秒缓冲，孩子来得及坐好。</p>
+        </div>
+      </figcaption>
+    </figure>
+  </div>
+
+  <p class="section-label" style="margin-top:64px">到点提示 / 家长操作 / 兜底页面</p>
+  <div class="gallery">
+
+    <!-- ══════════════ S7 到点提示 ══════════════ -->
+    <figure class="frame" data-screen="s7">
+      <div class="tv">
+        <section class="tv-screen" id="s7">
+          <div class="topbar">
+            <div class="brand">
+              <span class="brand-mark"></span>
+              <span class="brand-name">电视看护</span>
+            </div>
+            <div class="topbar-side">
+              <span class="chip chip-quiet">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                20:12 周三
+              </span>
+            </div>
+          </div>
+
+          <div class="block-wrap">
+            <div class="block-card">
+              <div class="moon"><i></i><i></i><i></i></div>
+              <h1 class="block-title">该睡觉啦</h1>
+              <p class="block-reason">晚上 20:00–24:00 不能看电视<br><span>明天放学回来再看吧</span></p>
+
+              <div class="countdown-box">
+                <span class="countdown-num">04:37</span>
+                <span class="countdown-side">
+                  后自动关机
+                  <small>家长可以现在解锁，多看 30 分钟</small>
+                </span>
+              </div>
+
+              <button class="candy ghost f is-focus" data-goto="s8" style="font-size:28px;padding:20px 42px">
+                <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="10" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+                家长解锁
+                <span class="okbadge">OK</span>
+              </button>
+
+              <div class="block-foot">
+                <span>今天还可以看 0 分钟</span>
+                <i></i>
+                <span>每天 0 点自动重置</span>
+                <i></i>
+                <span>按遥控器「确定」也能解锁</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+      <figcaption>
+        <span class="cap-index">07</span>
+        <div class="cap-text">
+          <h4>到点提示页</h4>
+          <p>原因、倒计时、家长解锁三块分开：倒计时做成最大视觉焦点（等宽数字不跳动），家长入口降到次要位置，
+            孩子不会误以为那是「继续看」。</p>
+        </div>
+      </figcaption>
+    </figure>
+
+    <!-- ══════════════ S8 家长解锁 · 数学题 ══════════════ -->
+    <figure class="frame" data-screen="s8">
+      <div class="tv">
+        <section class="tv-screen" id="s8">
+          <div class="topbar">
+            <div class="brand">
+              <span class="brand-mark"></span>
+              <span class="brand-name">电视看护</span>
+            </div>
+            <div class="topbar-side">
+              <span class="chip chip-quiet">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                20:12 周三
+              </span>
+            </div>
+          </div>
+
+          <div class="unlock-wrap">
+            <div class="unlock-card">
+              <span class="unlock-tag">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="10" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+                家长解锁 · 第一步
+              </span>
+              <h2 class="unlock-q">37 × 6 = ?</h2>
+              <div class="unlock-a empty">—</div>
+              <p class="unlock-msg">答对这道题再输家长密码（输满自动确认）</p>
+
+              <div class="keypad">
+                <button class="key f">1</button>
+                <button class="key f">2</button>
+                <button class="key f">3</button>
+                <button class="key f">4</button>
+                <button class="key f">5</button>
+                <button class="key f">6</button>
+                <button class="key f">7</button>
+                <button class="key f">8</button>
+                <button class="key f">9</button>
+                <button class="key f"><small>退格</small></button>
+                <button class="key f">0</button>
+                <button class="key ok f is-focus">确定<span class="okbadge">OK</span></button>
+              </div>
+            </div>
+          </div>
+
+          <footer class="hint">输满位数会自动提交 · 返回键关闭面板</footer>
+        </section>
+      </div>
+      <figcaption>
+        <span class="cap-index">08</span>
+        <div class="cap-text">
+          <h4>家长解锁 · 数学题</h4>
+          <p>键盘 150×96，遥控器方向键一格一格走得动；「确定」用绿色区分，和数字键不混在一起。
+            连续错 3 次会关闭面板。</p>
+        </div>
+      </figcaption>
+    </figure>
+
+    <!-- ══════════════ S9 家长解锁 · 密码 ══════════════ -->
+    <figure class="frame" data-screen="s9">
+      <div class="tv">
+        <section class="tv-screen" id="s9">
+          <div class="topbar">
+            <div class="brand">
+              <span class="brand-mark"></span>
+              <span class="brand-name">电视看护</span>
+            </div>
+            <div class="topbar-side">
+              <span class="chip chip-lemon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+                数学题答对了
+              </span>
+            </div>
+          </div>
+
+          <div class="unlock-wrap">
+            <div class="unlock-card">
+              <span class="unlock-tag">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="10" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+                家长解锁 · 第二步
+              </span>
+              <h2 class="unlock-q">家长密码</h2>
+              <div class="pw-dots"><i class="on"></i><i class="on"></i><i></i><i></i></div>
+              <p class="unlock-msg">输满 4 位自动确认 · 解锁后可以看 30 分钟</p>
+
+              <div class="keypad">
+                <button class="key f">1</button>
+                <button class="key f">2</button>
+                <button class="key f">3</button>
+                <button class="key f">4</button>
+                <button class="key f">5</button>
+                <button class="key f">6</button>
+                <button class="key f">7</button>
+                <button class="key f">8</button>
+                <button class="key f">9</button>
+                <button class="key f"><small>退格</small></button>
+                <button class="key f">0</button>
+                <button class="key ok f is-focus">确定<span class="okbadge">OK</span></button>
+              </div>
+
+              <p class="strike-note" style="margin-top:18px">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>
+                同一道题累计答错 3 次，面板会自动关闭
+              </p>
+            </div>
+          </div>
+
+          <footer class="hint">家长密码只在电视上输，不会上传</footer>
+        </section>
+      </div>
+      <figcaption>
+        <span class="cap-index">09</span>
+        <div class="cap-text">
+          <h4>家长解锁 · 输密码</h4>
+          <p>密码用圆点显示（不用明文），顶部胶囊确认「数学题已过」，两个步骤的状态始终可见。</p>
+        </div>
+      </figcaption>
+    </figure>
+
+    <!-- ══════════════ S10 状态页 ══════════════ -->
+    <figure class="frame" data-screen="s10">
+      <div class="tv">
+        <section class="tv-screen" id="s10">
+          <div class="topbar">
+            <div class="brand">
+              <span class="brand-mark"></span>
+              <span class="brand-name">电视看护</span>
+            </div>
+            <div class="topbar-side">
+              <span class="chip chip-quiet">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                7:42 周三
+              </span>
+            </div>
+          </div>
+
+          <div class="status-main">
+            <div class="status-lead">
+              <h1 class="h1">小宇今天还可以看 <em>12:30</em></h1>
+              <span class="chip chip-mint">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+                很充裕
+              </span>
+            </div>
+
+            <div class="metrics">
+              <div class="metric mint">
+                <div class="k">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                  单次上限
+                </div>
+                <div class="v">15<small>分钟</small></div>
+              </div>
+              <div class="metric lemon">
+                <div class="k">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v18M5 8l7-5 7 5"/></svg>
+                  每日上限
+                </div>
+                <div class="v">30<small>分钟</small></div>
+              </div>
+              <div class="metric sky">
+                <div class="k">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19V9m6 10V5m6 14v-7"/></svg>
+                  今日已用
+                </div>
+                <div class="v">17:30</div>
+                <div class="usage-bar"><i></i></div>
+              </div>
+            </div>
+
+            <div class="status-rows">
+              <div class="srow"><span>屏幕</span><b class="ok">亮屏</b></div>
+              <div class="srow"><span>今天的字</span><b class="ok">皮 · 已认完</b></div>
+              <div class="srow"><span>唤醒启动项</span><b class="ok">电视看护 ✓</b></div>
+              <div class="srow"><span>禁看时段</span><b class="warn">周一到周五 08:30–16:00 · 每天 20:00–24:00</b></div>
+              <div class="srow"><span>休息间隔</span><b>每轮看完休息 10 分钟</b></div>
+              <div class="srow"><span>节假日</span><b>按国务院放假表自动跳过上学拦截</b></div>
+            </div>
+          </div>
+
+          <footer class="status-foot">
+            <span>时间只能由家长手机上的「电视看护」修改</span>
+            <span>状态每秒刷新 · 只读页面</span>
+          </footer>
+        </section>
+      </div>
+      <figcaption>
+        <span class="cap-index">10</span>
+        <div class="cap-text">
+          <h4>状态页</h4>
+          <p>原来是一大段等宽文本，现在拆成三张指标卡 + 两列明细；家长隔着客厅也能一眼看到「还剩多少」。</p>
+        </div>
+      </figcaption>
+    </figure>
+  </div>
+</div>
+
+<!-- 全屏预览 -->
+<div class="lightbox" id="lightbox" hidden>
+  <div class="lb-head">
+    <div class="lb-title">全屏预览<small id="lbName">—</small></div>
+    <div class="lb-pills" id="lbPills"></div>
+    <button class="lb-close" id="lbClose">退出 Esc</button>
+  </div>
+  <div class="lb-body">
+    <div class="tv lb-tv" id="lbTv"></div>
+  </div>
+  <div class="lb-foot">
+    <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> 移动焦点
+    &nbsp;·&nbsp; <kbd>Enter</kbd> 确认 &nbsp;·&nbsp; <kbd>Esc</kbd> 退出
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
