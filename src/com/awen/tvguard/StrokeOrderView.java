@@ -46,6 +46,11 @@ public class StrokeOrderView extends View {
     private float[][][] medians = new float[0][][];
     private String[] names = new String[0];
     private int strokeCount;
+    /** 实际墨迹范围（数据坐标, y 轴向上） */
+    private final RectF ink = new RectF();
+    /** 墨迹与名义方框(0..1024)的并集 —— 缩放按它算, 保证再怪的字也装得下 */
+    private final RectF frame = new RectF();
+    private final RectF scratchBounds = new RectF();
 
     private int index;
     private float progress;
@@ -104,8 +109,38 @@ public class StrokeOrderView extends View {
             medians = data.medians;
             names = data.strokeNames;
         }
+        measureInk();
         reset();
         invalidate();
+    }
+
+    /**
+     * 量一遍所有笔画的实际范围。
+     *
+     * 为什么不能假定字就在 0..1024 里: makemeahanzi 的坐标是字体 em 框, 点画会写到框
+     * 外面去 —— 「熊」的四点底到 y=-32、「能」的右钩到 x=910。按固定 1024 缩放时这些
+     * 笔画会顶出米字格(机主 2026-12-19 反馈"笔画太多会超出边界, 比如今天认的字熊")。
+     * frame 取「墨迹 ∪ 名义方框」: 怪字整体缩小到装得下, 简单字仍按同一比例渲染,
+     * 不会因为只有一横就被撑满整格。
+     */
+    private void measureInk() {
+        ink.setEmpty();
+        for (int i = 0; i < strokeCount; i++) {
+            strokes[i].computeBounds(scratchBounds, true);   // true: 贝塞尔按控制点算, 宁大勿小
+            if (scratchBounds.width() <= 0f && scratchBounds.height() <= 0f) {
+                continue;
+            }
+            if (ink.isEmpty()) {
+                ink.set(scratchBounds);
+            } else {
+                ink.union(scratchBounds);
+            }
+        }
+        if (ink.isEmpty()) {
+            ink.set(0, 0, DATA, DATA);
+        }
+        frame.set(Math.min(0f, ink.left), Math.min(0f, ink.top),
+                Math.max(DATA, ink.right), Math.max(DATA, ink.bottom));
     }
 
     /** 从头开始写（认字页念完"字 + 例句"后调它；点 🔊 重来一遍也调它） */
@@ -223,11 +258,16 @@ public class StrokeOrderView extends View {
         }
 
         float pad = Math.min(w, h) * 0.09f;
-        float side = Math.min(w, h) - 2 * pad;
-        float scale = side / DATA;
+        float availW = w - 2 * pad;
+        float availH = h - 2 * pad;
+        float scale = Math.min(availW / frame.width(), availH / frame.height());
+        // 墨迹(而不是方框)的中心对到格子中心: 字在米字格里看着是正的
+        float inkCx = (ink.left + ink.right) / 2f;
+        float inkCy = DATA - (ink.top + ink.bottom) / 2f;   // 翻转到 y 轴向下之后
         canvas.save();
-        canvas.translate((w - side) / 2f, (h - side) / 2f);
+        canvas.translate(w / 2f, h / 2f);
         canvas.scale(scale, scale);
+        canvas.translate(-inkCx, -inkCy);
         canvas.translate(0, DATA);
         canvas.scale(1f, -1f);   // 数据是 y 轴向上
         for (int i = 0; i < strokeCount; i++) {

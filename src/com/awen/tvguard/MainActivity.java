@@ -40,8 +40,9 @@ import java.util.Locale;
  * 2. **状态页**: 时间还剩多少、今天用的额度等, 只能看不能改 —— 改时间只能由家长
  *    手机上的 App(com.awen.tvguard.remote)通过局域网接口改。
  *
- * 这个界面同时是"唤醒首屏": ROM 从待机唤醒时按 system 设置
- * settings_startup_source_custom_pkg_key 拉起的就是它。
+ * 这个界面**不再**是"唤醒首屏": 2026-12-19 起看护不做开机/唤醒自启动, 电视开机只进
+ * 桌面(CleanYourTV)。要看得动画, 由孩子自己打开这个 App 走认字, 或者直接点开
+ * 哔哩哔哩 —— 后者会被 {@link AdSkipService} 的窗口事件把看护服务叫回来照常管。
  */
 public class MainActivity extends Activity {
     /**
@@ -56,6 +57,8 @@ public class MainActivity extends Activity {
     /** 看护服务自己把认字页顶回来时带的标记: 这种 intent 不算"重新进入系统" */
     private static final String EXTRA_BRING_UP = "bring_up";
 
+    /** 认字页那个大字格的宽度(dp)：笔画密的字靠 {@link Ui#fitText} 缩字号装进去 */
+    private static final int GATE_WORD_BOX_DP = 190;
     /** 确定键按下的时刻, 0 = 没按着 */
     private long okDownAtElapsed = 0L;
 
@@ -125,7 +128,7 @@ public class MainActivity extends Activity {
     private TextView strokeCountView;
     private int strokeTotal;
     /** 笔顺名的小药丸（当前这一笔高亮） */
-    private LinearLayout strokeChipsRow;
+    private FlowView strokeChipsRow;
     private final java.util.List<TextView> strokeChipViews = new java.util.ArrayList<>();
     /** 底部行动条上的「还要等 N 秒」 */
     private LinearLayout gateWaitChip;
@@ -150,8 +153,6 @@ public class MainActivity extends Activity {
     private LinearLayout statusToneChip;
     private TextView statusToneText;
 
-    /** 这次界面是 ROM 在待机唤醒时拉起来的(那一刻网络必然还没恢复) */
-    private boolean launchedByResume;
     /** 当前显示的是"不能看"的提示(而不是认字页/状态页) */
     private boolean showingBlocked;
     /** "我学会啦"按钮还要等多少秒才能点 */
@@ -205,12 +206,9 @@ public class MainActivity extends Activity {
         applyDebugLimitFromIntent();
         applyDebugCommands();
         armGateIfEntered();
-        // ROM 每次从待机恢复都会先 reset 网卡, 所以"界面一起来就没网"基本就是
-        // 被唤醒拉起来的。这时要等网络真正连通再拉哔哩哔哩, 否则它会卡在错误页。
-        launchedByResume = !NetStatus.isOnline(this);
         setContentView(buildContentView());
         GuardService.start(this);
-        BootJobScheduler.ensureAll(this);
+        KeepAliveJob.ensure(this);
         handleStartFlow();
     }
 
@@ -381,7 +379,8 @@ public class MainActivity extends Activity {
      *     而且没有 LAUNCHER 分类)不算 —— 否则小孩刚按完按钮、哔哩哔哩刚起来, 0.8 秒后
      *     认字页又被顶回来(实测 11:04:51 按完, 11:05 又变成"还没认字");
      *   - ROM/桌面自己的各种 startActivity(回桌面、切换应用)也不算。
-     * 开机、待机唤醒这两条真·进入由 BootStartup / GuardService 显式武装, 不靠这里。
+     * 看护不再开机/唤醒自启, 所以"重新进入系统"只剩这一条路: 孩子(或家长)自己在
+     * 桌面上把看护点开。没点开就不武装、不拦 —— 开机停在桌面上什么都不发生。
      */
     private void armGateIfEntered() {
         Intent intent = getIntent();
@@ -431,15 +430,12 @@ public class MainActivity extends Activity {
             return;
         }
         hideGate();
-        // 待机唤醒由 ROM 按"唤醒首屏"设置拉起; 冷启动是 BootStartup 带
-        // boot_launch 拉起 —— 两种场景都要等网络就绪后去开哔哩哔哩,
-        // 否则画面停在只读的状态页上, 孩子没有任何能按的东西
-        boolean bootLaunch = getIntent().getBooleanExtra(BootStartup.EXTRA_BOOT_LAUNCH, false);
-        if (launchedByResume || bootLaunch) {
-            Log.i(Config.TAG, "看护被拉起(" + NetStatus.describe(this)
-                    + (bootLaunch ? ", 冷启动" : "") + "), 等网络就绪后拉起哔哩哔哩");
-            BilibiliLauncher.launchDelayed(this);
-        }
+        // 走到这儿说明开机问答和认字都过了(或今天本来就认完): 是孩子自己打开看护来到
+        // 这一页的, 不是看护自己冒出来的 —— 放行, 把哔哩哔哩叫起来。
+        // (2026-12-19 去掉"被 ROM 唤醒/冷启动拉起就自动开哔哩哔哩"那条: 看护不再
+        //  开机自启动, 没人打开它的时候它不该自己去拉应用)
+        Log.i(Config.TAG, "这一轮已通过, 拉起哔哩哔哩(" + NetStatus.describe(this) + ")");
+        BilibiliLauncher.launchDelayed(this);
     }
 
     private void showGate() {
@@ -458,8 +454,10 @@ public class MainActivity extends Activity {
                 : "笔顺会一笔一笔写出来，跟着念笔名");
         gateHintView.setVisibility(View.VISIBLE);
         gateWordView.setText(word);
-        // 两个字的话字号小一点, 免得顶出屏幕
-        gateWordView.setTextSize(Theme.sp(this, word.length() > 1 ? 96f : 128f));
+        // 按格子真实宽度缩字号: 熊/鹰这类宽字在电视字体里会顶出边界被切半边
+        // (机主 2026-12-19 反馈), 写死 128sp 只对手简单的字合适。
+        Ui.fitText(this, gateWordView, word, word.length() > 1 ? 96f : 128f,
+                Theme.dip(this, GATE_WORD_BOX_DP), Theme.dip(this, 230f), 88f);
         showGateChrome(true);
         if (!alreadyShowing) {
             showHanziData(word);
@@ -849,11 +847,16 @@ public class MainActivity extends Activity {
         strokeChipsRow.removeAllViews();
         strokeChipViews.clear();
         strokeTotal = data.strokeCount();
+        int total = data.strokeNames.length;
+        // 笔画越多字越小: 14 画的「熊」按 12sp 排会占满两行还挤掉例句
+        float chipSp = total <= 8 ? 12f : total <= 12 ? 10.5f : 9.5f;
+        int chipPadH = Theme.dip(this, total <= 12 ? 9f : 6f);
+        int chipPadV = Theme.dip(this, total <= 12 ? 4f : 3f);
         for (int i = 0; i < data.strokeNames.length; i++) {
             TextView chip = Ui.text(this, (i + 1) + " " + data.strokeNames[i],
-                    12f, Theme.TEXT_SOFT, Gravity.CENTER);
-            chip.setPadding(Theme.dip(this, 9f), Theme.dip(this, 4f),
-                    Theme.dip(this, 9f), Theme.dip(this, 4f));
+                    chipSp, Theme.TEXT_SOFT, Gravity.CENTER);
+            chip.setSingleLine(true);
+            chip.setPadding(chipPadH, chipPadV, chipPadH, chipPadV);
             chip.setBackground(strokeChipBg(false));
             LinearLayout.LayoutParams params = Ui.wrap();
             params.rightMargin = Theme.dip(this, 5f);
@@ -1310,7 +1313,7 @@ public class MainActivity extends Activity {
         gateWordView.setIncludeFontPadding(false);
         gateWordView.setSingleLine(true);
         LinearLayout.LayoutParams wordParams = new LinearLayout.LayoutParams(
-                Theme.dip(this, 170f), ViewGroup.LayoutParams.WRAP_CONTENT);
+                Theme.dip(this, GATE_WORD_BOX_DP), ViewGroup.LayoutParams.WRAP_CONTENT);
         charRow.addView(gateWordView, wordParams);
 
         LinearLayout meta = Ui.column(this);
@@ -1366,14 +1369,11 @@ public class MainActivity extends Activity {
         strokeLabelParams.topMargin = Theme.dip(this, 6f);
         card.addView(strokeLabel, strokeLabelParams);
 
-        strokeChipsRow = Ui.row(this);
-        android.widget.HorizontalScrollView chipsScroll =
-                new android.widget.HorizontalScrollView(this);
-        chipsScroll.setHorizontalScrollBarEnabled(false);
-        chipsScroll.addView(strokeChipsRow);
+        // 笔画名: 一行装不下自己换行(熊 14 画会顶出卡片, 遥控器又滚不动)
+        strokeChipsRow = new FlowView(this);
         LinearLayout.LayoutParams chipsParams = Ui.matchWidth();
         chipsParams.topMargin = Theme.dip(this, 5f);
-        card.addView(chipsScroll, chipsParams);
+        card.addView(strokeChipsRow, chipsParams);
 
         card.addView(Ui.flex(this));
 
@@ -1705,8 +1705,8 @@ public class MainActivity extends Activity {
             rowWordView.setTextColor(StudyWords.learnedToday(this) ? Theme.MINT : Theme.TEXT_SOFT);
         }
         if (rowStartupView != null) {
-            rowStartupView.setText(StartupSource.isUs(this) ? "电视看护 ✓" : "不是看护");
-            rowStartupView.setTextColor(StartupSource.isUs(this) ? Theme.MINT : Theme.CORAL);
+            rowStartupView.setText(StartupSource.describe(this));
+            rowStartupView.setTextColor(StartupSource.tintColor(this));
         }
         if (rowQuietView != null) {
             rowQuietView.setText("上学 " + QuietHours.schoolText(this)

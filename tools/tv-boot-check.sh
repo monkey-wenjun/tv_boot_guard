@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 开机巡检 + 授权自愈: 电视醒着时, 把 ROM 开机时会重置/破坏的东西补回去,
-# 再确认前台停在看护页或哔哩哔哩里。
+# 巡检 + 授权自愈: 电视醒着时, 把 ROM 开机时会重置/破坏的授权补回去。
+# 2026-12-19 起不再抢画面(看护取消开机自启动, 见 README「看护不开机自启动」)。
 #
 # 为什么要这个脚本 (都是实测踩出来的, 详见 README「这台电视上的坑」):
 #   - SYSTEM_ALERT_WINDOW 这个 appop 每次开机都被 ROM 复位成 ignore,
@@ -11,8 +11,11 @@
 #   - 第三方无障碍服务(自动跳过 B 站启动广告)每次开机也被 ROM 从
 #     enabled_accessibility_services 里清掉, 这里一并追加回来。
 #   - 唤醒启动项 settings_startup_source_custom_pkg_key ROM 会按"遥控器最近
-#     用过的应用"改写, 周期性地写回看护, 防止唤醒首屏变成别的应用。
-#   - 看护进程被杀 / 电视停在系统桌面时, 把看护页拉回前台。
+#     用过的应用"改写, 这里周期写回**桌面**(com.gathin.tvhome): 2026-12-19 机主
+#     定「看护不要开机自启动」, 以前写回看护就是为了开机第一屏进认字页, 代价是
+#     大人开电视也先撞一道启动页(实测反馈"电视开机停留在启动界面")。
+#   - 看护进程被杀 -> 走 JobScheduler 补起服务; **不再**把看护页顶到前台,
+#     抢画面的那条(pull_guard_page)已按同一要求去掉。
 #
 # 用法:
 #   tv-boot-check.sh keepalive        # 没在跑就拉起常驻守护(补授权 + 抢回看护页)
@@ -31,18 +34,18 @@
 # 补授权这半句留着, 两头都不委屈。
 #
 # 为什么是常驻守护而不是每 2 分钟一条 cron (2026-09-15 改的):
-#   冷启动时 ROM 要用几十秒才把 adbd 拉起来, 而看护在开机后 23~50 秒就试着
-#   把认字页顶到前台了 —— 那时 appop 还是 ignore, 拉不起来; 看护自己只盯
-#   180 秒(BOOT_PAGE_WATCH_MS)。cron 的粒度是 1 分钟, 而"adb 上线 -> 补授权"
-#   落在看护窗口里纯看运气。守护每 10 秒补一次, 授权在 adb 上线后十几秒内
-#   就恢复, 看护那次重试必然成功 —— 实测开机约 40 秒电视就自己进了认字页,
-#   不用等人。顺带把"按主页键跑掉"的抓回延迟从最多 2 分钟压到十几秒。
+#   冷启动时 ROM 要用几十秒才把 adbd 拉起来, 而"补授权"必须赶在需要用之前完成
+#   (到点提示页、抓回哔哩哔哩都靠 SYSTEM_ALERT_WINDOW)。cron 的粒度是 1 分钟,
+#   守护每 10 秒一轮, 授权在 adb 上线后十几秒内就恢复。顺带把"按主页键跑掉"的
+#   抓回延迟从最多 2 分钟压到十几秒。
+#   (2026-12-19: 看护不再开机自启, 原来"赶在开机 180 秒窗口里把认字页顶上去"
+#    这条理由已经不成立了, 留着守护只为补授权。)
 #
 # 判定逻辑(每一轮):
 #   - 电视睡着/没开机(adb 连不上, 或屏幕没亮) -> 不管, 不替孩子开电视
 #   - 补授权 (appops / 唤醒启动项, 幂等; 只有值真的变了才打日志)
 #   - 看护进程死了 -> 走 JobScheduler 补起 GuardService(不抢画面)
-#   - 前台不是看护也不是哔哩哔哩 -> 把看护页拉到前台
+#   - 前台是什么都不管, 只记一行日志(看护不再自启, 也不再被顶回前台)
 #   - 同一条日志 5 分钟内不重复打(守护 10 秒一轮, 否则会把日志刷爆)
 set -u
 
@@ -67,6 +70,8 @@ GRANT_ONLY="${TV_BOOT_CHECK_GRANT_ONLY:-0}"
 
 # 看护/哔哩哔哩的包名, 和 tv-auto-off.sh 用的是同一套
 GUARD_PKG="com.awen.tvguard"
+# 电视的系统主页(CleanYourTV): 2026-12-19 起唤醒/开机首屏写回的是它, 不再是看护
+HOME_PKG="${TV_HOME_PKG:-com.gathin.tvhome}"
 BILI_PKG="com.xiaodianshi.tv.yst"
 # 电视切到 HDMI/直播信号源时, 前台就是这个 LiveTvActivity（实测 2026-10-03）。
 # 大人自己切过去看电脑/直播是正常操作, 巡检不去抢（抢了就是"切过去又被拉回来"）。
@@ -135,7 +140,7 @@ heal_grants() {
         before="$(op SYSTEM_ALERT_WINDOW)|$(op GET_USAGE_STATS)|$(settings get system '"$STARTUP_KEY"')|$(en)|$(a11y)"
         appops set '"$GUARD_PKG"' SYSTEM_ALERT_WINDOW allow
         appops set '"$GUARD_PKG"' GET_USAGE_STATS allow
-        settings put system '"$STARTUP_KEY"' '"$GUARD_PKG"'
+        settings put system '"$STARTUP_KEY"' '"$HOME_PKG"'
         cur="$(settings get secure enabled_accessibility_services 2>/dev/null | tr -d "\r")"
         case "$cur" in
             *"'"$A11Y_SERVICE"'"*) ;;
@@ -155,15 +160,23 @@ ensure_service() {
     local serial="$1" guard_pid
     guard_pid="$(tvsh "$serial" "pidof $GUARD_PKG" | tr -d '\r')"
     [ -n "$guard_pid" ] && return 0
-    # 注意: GuardService 是 exported=false, shell 的 am start-foreground-service 会被
-    # ROM 拒掉("Requires permission not exported from uid"), 所以走 JobScheduler ——
-    # 看护一直登记着 setPersisted 的 2001/2002 任务, 强制跑一下就能把服务叫回来,
-    # 而且不会像 am start 那样动屏幕(小孩正看着的时候别抢他的画面)。
+    # GuardService 是 exported=false, shell 的 am start-foreground-service 会被 ROM
+    # 拒掉("Requires permission not exported from uid"), 所以走 JobScheduler ——
+    # 看护活着的时候一直登记着 2001 看门狗(2026-12-19 起**不再** setPersisted, 也不再有
+    # 开机用的一次性任务 2002), 强制跑一下就能把服务叫回来, 而且不会像 am start
+    # 那样动屏幕(小孩正看着的时候别抢他的画面)。
+    # 注意: 电视这一次开机里看护从没跑过的时候, 2001 不在册, 这条就是空操作 ——
+    # 那正是"不开机自启"要的效果, 别把它当故障补。
     adb_do -s "$serial" shell "cmd jobscheduler run -f $GUARD_PKG 2001" >/dev/null 2>&1
-    note "看护进程不在, 已补起 GuardService ($serial)"
+    note "看护进程不在, 已试着用 2001 任务补起 GuardService ($serial)"
 }
 
-# 停在桌面/别的应用时把看护页拉回前台。直播信号源和哔哩哔哩都不去抢。
+# 只记录前台, 不再动手抢画面。
+#
+# 2026-12-19 机主定「看护不要开机自启动」: 原来这一条会在电视停在桌面/别的应用时
+# 把看护页 am start 到前台(还带 boot_launch, 于是看护一路等网络自己把哔哩哔哩拉起来),
+# 表现就是"一开电视/一醒就卡在启动界面"。现在开机/唤醒一律停在桌面上, 要看动画
+# 由孩子自己打开看护走认字; 他直接点开哔哩哔哩时, 由 App 内的无障碍服务把看护叫回来拦。
 pull_guard_page() {
     local serial="$1" foreground
     foreground="$(tvsh "$serial" \
@@ -171,20 +184,10 @@ pull_guard_page() {
 
     case "$foreground" in
         *"$GUARD_PKG"*|*"$BILI_PKG"*)
-            # 已经停在看护页或哔哩哔哩里, 不用动
-            return 0
-            ;;
-        *"$LIVETV_PKG"*)
-            # 电视在 HDMI/直播信号源上：大人自己切过去的时候巡检别去抢看护页，
-            # 否则刚切过去的画面会被顶掉（"切到别的信号源还被强制拉回"就是这么来的）。
-            # 孩子在该看哔哩哔哩的时候乱跑，由看护自己的"拉回哔哩哔哩"兜着。
             return 0
             ;;
         *)
-            # 停在系统桌面/设置等其它界面: 把看护页拉到前台
-            adb_do -s "$serial" shell \
-                "am start -n $GUARD_PKG/.MainActivity --ez boot_launch true" >/dev/null 2>&1
-            note "电视停在 $foreground, 已拉起看护页 ($serial)"
+            note "电视停在 $foreground, 不去抢画面(看护已取消开机自启)"
             ;;
     esac
 }

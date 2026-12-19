@@ -79,8 +79,9 @@
             android:exported="false"
             android:stopWithTask="false" />
 
+        <!-- 看门狗: 只给"这一阵子跑过的"服务续命, 不持久化, 所以开机不会被它带起来 -->
         <service
-            android:name=".BootJobService"
+            android:name=".KeepAliveJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 

@@ -43,6 +43,10 @@ public class StudyQuizActivity extends Activity {
 
     private static final int TOTAL = 3;
     private static final int PASS = 2;
+    /** 汉字答题方块的边长(设计稿 322px / 2) */
+    private static final int OPTION_DP = 161;
+    /** 拼音卡最宽做到多少 dp(再宽就不像一个选项了) */
+    private static final int OPTION_WIDE_MAX_DP = 262;
     /** 干扰字池：常用字，够凑 4 选 1 */
     private static final String POOL =
             "一二三四五六七八九十百千万人口手足目耳鼻头心牙舌力毛皮日月水火山石田土天云风雨雪电"
@@ -341,25 +345,46 @@ public class StudyQuizActivity extends Activity {
         return out;
     }
 
+    /**
+     * 拼音卡的宽度: 4 张卡加间距不能超出内容区, 所以把屏幕横向的空闲按四份算,
+     * 上限 {@link #OPTION_WIDE_MAX_DP} dp; 屏太窄(手机预览)就退回方块宽度。
+     */
+    private int optionCardWidth(int squarePx) {
+        int contentPx = getResources().getDisplayMetrics().widthPixels
+                - 2 * Theme.dip(this, 48f) - 4 * 2 * Theme.dip(this, 8f);
+        int per = contentPx / 4;
+        return Math.max(squarePx, Math.min(Theme.dip(this, OPTION_WIDE_MAX_DP), per));
+    }
+
     private Button optionButton(final String label, final boolean correct) {
-        final boolean longLabel = label.length() > 2;
         final Button button = new Button(this);
         button.setText(label);
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.sp(this, longLabel ? 17f : 101f));
         button.setAllCaps(false);
         button.setTextColor(Theme.TEXT);
         button.setGravity(Gravity.CENTER);
         button.setIncludeFontPadding(false);
         button.setFocusable(true);
         button.setFocusableInTouchMode(true);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
         button.setPadding(Theme.dip(this, 8f), Theme.dip(this, 8f),
                 Theme.dip(this, 8f), Theme.dip(this, 8f));
 
-        int size = Theme.dip(this, 161f);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(size, size);
+        // 「看字选拼音」那一题的选项是 xióng / shěn 这种拼音: 原来只要超过两个字符
+        // 就一律 17sp, 在方块里小得像注脚, 三米外根本看不清(机主 2026-12-19 反馈
+        // "拼音的答题卡字体太小")。现在拼音卡改成横卡 + 字号按卡片实宽算;
+        // 单个汉字仍是 161dp 大方块、101sp。
+        final boolean wide = label.length() > 1;
+        int side = Theme.dip(this, OPTION_DP);
+        int width = wide ? optionCardWidth(side) : side;
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(width, side);
         params.leftMargin = Theme.dip(this, 8f);
         params.rightMargin = Theme.dip(this, 8f);
         button.setLayoutParams(params);
+
+        int innerW = width - 2 * Theme.dip(this, 8f) - Theme.dip(this, 6f);
+        int innerH = side - 2 * Theme.dip(this, 8f) - Theme.dip(this, 6f);
+        Ui.fitText(this, button, label, wide ? 78f : 101f, innerW, innerH, wide ? 44f : 64f);
 
         final float radius = Theme.dip(this, 17f);
         final Drawable idle = Theme.card(Theme.CARD_TOP, Theme.CARD_BOTTOM, Theme.CARD_EDGE,

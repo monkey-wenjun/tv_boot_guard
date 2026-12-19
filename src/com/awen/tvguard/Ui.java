@@ -107,6 +107,40 @@ final class Ui {
         return view;
     }
 
+    /**
+     * 字号写死是「按最常见的字定稿」，笔画密或字形宽的字就会顶出边界：
+     * 熊/鹰这类字在电视自带字体里比「一」宽出一截，128sp 塞不满 170dp 的格子。
+     * 这里先按最大字号量一次真实宽度（含粗体、含系统字体），装不下就等比缩到
+     * 装得下，下限 minSp —— 反正只是缩一点，比切掉半边字好。
+     *
+     * @param sizeSp 期望字号（未乘 uiScale 的"电视定稿 sp"）
+     */
+    static void fitText(Context context, TextView view, CharSequence text,
+                        float sizeSp, int availWidthPx, int availHeightPx, float minSp) {
+        float maxSp = Theme.sp(context, sizeSp);
+        float floorSp = Theme.sp(context, minSp);
+        if (text == null || text.length() == 0 || availWidthPx <= 0) {
+            view.setTextSize(TypedValue.COMPLEX_UNIT_SP, maxSp);
+            return;
+        }
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, maxSp);
+        android.graphics.Paint paint = view.getPaint();
+        float width = paint.measureText(text, 0, text.length());
+        android.graphics.Paint.FontMetrics fm = paint.getFontMetrics();
+        float height = fm.descent - fm.ascent;      // 单行文本高度(不含额外行距)
+        float ratio = 1f;
+        if (width > availWidthPx) {
+            ratio = Math.min(ratio, availWidthPx / width);
+        }
+        if (availHeightPx > 0 && height > availHeightPx) {
+            ratio = Math.min(ratio, availHeightPx / height);
+        }
+        float sp = Math.max(floorSp, maxSp * ratio);
+        if (sp != maxSp) {
+            view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        }
+    }
+
     /** 小标题：带字距的大写感（设计稿里的 eyebrow） */
     static TextView eyebrow(Context context, String content) {
         TextView view = strong(context, content, 13f, Theme.SKY, Gravity.CENTER);

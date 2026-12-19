@@ -20,6 +20,9 @@ import android.view.accessibility.AccessibilityNodeInfo;
  * 出现, 只看 fl_splash 就按 BACK 会把正常启动的 App 直接退掉。
  *
  * 这个服务由 adb 在部署时启用, 只订阅哔哩哔哩的窗口事件, 平时不轮询。
+ *
+ * 第二职责(2026-12-19 加): 看护去掉开机自启动之后, 这里是"孩子自己点开哔哩哔哩"
+ * 的唯一钩子 —— 看到哔哩哔哩的窗口事件就把 {@link GuardService} 叫回来干活。
  */
 public class AdSkipService extends AccessibilityService {
     /** 同一次广告只按一次 BACK, 避免连续按把 App 退出 */
@@ -34,6 +37,10 @@ public class AdSkipService extends AccessibilityService {
     private long lastAdAt = 0L;
     private long lastCheckAt = 0L;
     private long lastDiagAt = 0L;
+    /** 最近一次"把看护服务叫回来"的时刻, 事件很密, 去重一下 */
+    private long lastGuardWakeAt = 0L;
+    /** 哔哩哔哩一露头就叫服务, 最短间隔(一个 tick 是 5 秒, 60 秒足够) */
+    private static final long GUARD_WAKE_MS = 60_000L;
 
     private final Runnable recheck = new Runnable() {
         @Override
@@ -64,7 +71,30 @@ public class AdSkipService extends AccessibilityService {
             return;
         }
         lastCheckAt = now;
+        wakeGuard(now);
         checkAd(packageName.toString());
+    }
+
+    /**
+     * 哔哩哔哩一露头就把看护服务叫回来。
+     *
+     * 2026-12-19 看护去掉了开机自启动(不注册 BOOT_COMPLETED、任务也不 persisted),
+     * 光靠"孩子打开看护 App"这一条入口不够: 孩子完全可以直接从桌面点开哔哩哔哩。
+     * 无障碍服务是系统开机就绑定好的, 不需要应用自启, 所以拿它当"按需唤醒"的钩子 ——
+     * 看到哔哩哔哩的窗口事件就起服务, 下一拍 tick 照常拦(认字没做完 / 额度用完 /
+     * 禁看时段)。服务起来之后自己会走计时, 这里只负责把它叫起来。
+     */
+    private void wakeGuard(long now) {
+        if (now - lastGuardWakeAt < GUARD_WAKE_MS) {
+            return;
+        }
+        lastGuardWakeAt = now;
+        try {
+            GuardService.start(this);
+            KeepAliveJob.ensure(this);
+        } catch (Exception e) {
+            Log.w(Config.TAG, "叫回看护服务失败", e);
+        }
     }
 
     private void checkAd() {

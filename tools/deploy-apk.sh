@@ -51,7 +51,9 @@ done
 # 这三条 install -r 都会重置, 必须补回(199 上的巡检守护也会补, 这里立刻补一次)
 timeout 20 "$ADB" -s "$SERIAL" shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow
 timeout 20 "$ADB" -s "$SERIAL" shell appops set "$PKG" GET_USAGE_STATS allow
-timeout 20 "$ADB" -s "$SERIAL" shell settings put system "$STARTUP_KEY" "$PKG"
+# 唤醒/开机首屏指向**桌面**而不是看护: 2026-12-19 机主定「看护不要开机自启动」,
+# 以前这里写看护是为了开机第一屏进认字页, 代价就是一开电视卡在启动界面。
+timeout 20 "$ADB" -s "$SERIAL" shell settings put system "$STARTUP_KEY" "${TV_HOME_PKG:-com.gathin.tvhome}"
 
 # 自动跳过哔哩哔哩启动广告用的无障碍服务。电视上本来就有 7 个系统服务,
 # 不能覆盖, 只能追加; 已经启用过就跳过。

@@ -103,8 +103,6 @@ public class GuardService extends Service {
     private static final long PULL_BACK_DELAY_MS = 800L;
     /** 拉回后冷却多久才允许再拉: 重启哔哩哔哩(回桌面->杀进程->冷启动)要十几秒 */
     private static final long PULL_BACK_COOLDOWN_MS = 25_000L;
-    /** 冷启动后盯多久看护页面(覆盖 ROM 开机流程和网络就绪的时间) */
-    private static final long BOOT_PAGE_WATCH_MS = 180_000L;
     /**
      * 拉回之后, 哔哩哔哩要在前台站住这么久才算"真的回来了"。
      *
@@ -209,29 +207,9 @@ public class GuardService extends Service {
     private long nextPullBackAtElapsed = 0L;
     /** 哔哩哔哩这次连续待在前台的起点, 0 表示此刻不在前台 */
     private long bilibiliForegroundSince = 0L;
-    /** 冷启动兜底的截止时刻(0 = 没有在兜底) */
-    private static long bootPageWatchUntil = 0L;
-    /** 这次开机看护页面到底露过面没有 */
-    private static boolean bootPageShown = false;
 
     public static void start(Context context) {
         startService(context, new Intent(context, GuardService.class));
-    }
-
-    /**
-     * 冷启动兜底: 开机后的一段时间里反复把看护页面顶到前台。
-     *
-     * 为什么要反复顶: 冷启动时(完全断电后再开机, 不是待机唤醒)这台 ROM 会把
-     * 看护自己发起的 startActivity 静默吞掉 —— 日志里连
-     * "Abort background activity starts" 都不打, 电视就停在 VIDAA 桌面上。
-     * 待机唤醒走的是 ROM 自己的"唤醒首屏"设置, 不受影响, 所以只有冷启动要兜底。
-     */
-    static void watchBootPage(Context context) {
-        start(context);
-        bootPageWatchUntil = SystemClock.elapsedRealtime() + BOOT_PAGE_WATCH_MS;
-        bootPageShown = false;
-        Log.i(Config.TAG, "冷启动兜底: 接下来 " + BOOT_PAGE_WATCH_MS / 1000
-                + " 秒盯着把看护页面顶到前台");
     }
 
     /** 给界面按钮用的指令入口。 */
@@ -262,9 +240,10 @@ public class GuardService extends Service {
         createNotificationChannel();
         startForeground(NOTIFICATION_ID, buildNotification("正在启动"));
         lastTickAt = SystemClock.elapsedRealtime();
-        BootJobScheduler.ensureAll(this);
+        KeepAliveJob.ensure(this);
+        Receivers.heal(this);
         restoreTimerIfFresh();
-        // 唤醒时 ROM 要拉起的应用必须是看护, 否则哔哩哔哩又会在断网窗口里被冷启动
+        // 唤醒首屏不该是看护(机主 2026-12-19: 不要开机自启动) —— 还指着看护就提示改回桌面
         StartupSource.check(this);
         RemoteConfigServer.get().start(this);
         if (!NetStatus.isOnline(this)) {
@@ -340,62 +319,21 @@ public class GuardService extends Service {
             return;
         }
 
-        // 冷启动兜底: ROM 会把开机时看护自己发起的 startActivity 静默吞掉, 电视就
-        // 停在 VIDAA 桌面。开机后的一段时间里反复顶一次, 每次结果都写进日志。
-        if (!bootPageShown) {
-            String bootForeground = ForegroundApp.currentPackage(this);
-            if (bootPageWatchUntil == 0L) {
-                bootPageShown = true;                 // 不是冷启动场景, 不兜底
-            } else if (Config.PACKAGE_NAME.equals(bootForeground)) {
-                bootPageShown = true;
-                Log.i(Config.TAG, "看护页面已在前台, 冷启动兜底结束");
-            } else if (bilibiliPackage().equals(bootForeground)) {
-                bootPageShown = true;
-                Log.i(Config.TAG, "哔哩哔哩已经起来了, 冷启动兜底结束");
-            } else if (now < bootPageWatchUntil) {
-                if (parentPassActive()) {
-                    // 家长解锁放行期间不抢画面
-                    bootPageShown = true;
-                } else {
-                    Log.i(Config.TAG, "冷启动兜底: 把看护页面顶到前台(当前前台 "
-                            + bootForeground + ")");
-                    MainActivity.bringUp(this);
-                }
-            } else {
-                bootPageShown = true;
-                Log.w(Config.TAG, "冷启动兜底超时: 看护页面始终没能到前台(前台 "
-                        + bootForeground + ")");
-            }
-        }
-
-        // 自动关机走的是待机而不是断电, 用户再按电源键时不会有开机广播。
-        // 这类"从待机唤醒"必须自己识别, 否则哔哩哔哩不会回到前台。
+        // 自动关机走的是待机而不是断电, 用户再按电源键时不会有开机广播, 所以
+        // "从待机唤醒"要自己识别。识别出来只做一件事: 这一轮计时归零。
+        //
+        // 2026-12-19 起这里不再武装认字页、也不再自己拉起哔哩哔哩(机主定: 看护不要
+        // 开机自启动, 电视开机/唤醒就该停在桌面上)。要看得动画有两条路:
+        //   · 孩子自己打开「电视看护」→ MainActivity 武装开机问答 + 认字页;
+        //   · 孩子直接点开哔哩哔哩 → AdSkipService 的窗口事件把服务叫回来, 下一拍
+        //     由下面的 gatePending / 额度检查照常拦。
         boolean resumedFromStandby =
                 standbyTicks >= WAKE_MIN_STANDBY_TICKS || delta > MAX_TICK_GAP_MS;
         standbyTicks = 0;
         if (resumedFromStandby) {
-            resetTimer("计时复位");
+            resetTimer("电视从待机唤醒, 计时复位");
             watchingSession = false;
-            // 每次从待机唤醒都算"重新进入系统": 认字页要再摆一遍(当天认过也要)
-            StudyWords.armGate(this);
-            String block = PlayGate.blockReason(this);
-            if (block != null) {
-                Log.i(Config.TAG, "电视从待机唤醒, 但现在不能看: " + oneLine(block));
-                beginHold(currentBlockReason());
-                return;
-            }
-            // 唤醒时 ROM 会在网卡重连之前 1 秒就把哔哩哔哩拉起来, 那一次必定
-            // 拿到"没网", 所以要等网络就绪后重启它, 而不是简单拉到前台。
-            // 认字页还没过的话, BilibiliLauncher 会先把今天的字摆到前面, 认完才拉。
-            Log.i(Config.TAG, "电视从待机唤醒, 重新计时并准备拉起哔哩哔哩(今天要认的字: "
-                    + StudyWords.today(this) + ")");
-            if (parentPassActive()) {
-                // 家长放行期间: 唤醒后停在原来的画面上(比如他切过去的信号源), 不抢
-                Log.i(Config.TAG, "家长放行中, 待机唤醒不抢画面");
-                publishStatus("家长放行中");
-                return;
-            }
-            BilibiliLauncher.restartDelayed(this);
+            publishStatus("待机唤醒, 等你自己打开看护");
             return;
         }
 
@@ -575,15 +513,18 @@ public class GuardService extends Service {
     }
 
     /**
-     * 开机用的持久化任务是一次性的, 执行完就被系统回收。服务活着的时候定期补登记,
-     * 保证下次开机它一定在册 —— 否则只能等 15 分钟的看门狗, 开机自启会迟到。
+     * 服务活着的时候定期补登记看门狗, 免得它被系统清掉之后没人续命。
+     *
+     * 以前这里还要补登记"开机用的一次性任务", 那条已经按机主要求删掉了(看护不
+     * 开机自启动), 见 {@link KeepAliveJob}。
      */
     private void rearmJobsIfDue() {
         tickCount++;
         StartupSource.checkIfDue(this);
         CloudSync.syncIfDue(this);
         if (tickCount % REARM_JOB_EVERY_TICKS == 0) {
-            BootJobScheduler.ensureAll(this);
+            KeepAliveJob.ensure(this);
+            Receivers.heal(this);
         }
     }
 
