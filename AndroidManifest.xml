@@ -8,7 +8,9 @@
         android:minSdkVersion="21"
         android:targetSdkVersion="28" />
 
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 2026-12-19 机主定的: 看护不开机自启动 —— 电视开机只进桌面, 不弹看护页,
+         也不自动拉起哔哩哔哩。所以这里不再申请 RECEIVE_BOOT_COMPLETED, 也不注册
+         BOOT_COMPLETED 接收器(见 git 历史里的 BootReceiver)。 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- 查询网络状态: 少了它 ConnectivityManager 会直接抛 SecurityException -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -68,14 +70,9 @@
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
 
-        <receiver
-            android:name=".BootReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </receiver>
+        <!-- 开机自启动已按机主要求去掉(2026-12-19): 没有 BOOT_COMPLETED 接收器,
+             电视开机进桌面。看护只在「有人打开它」或「哔哩哔哩真的开始放」时才起来,
+             后者见 AdSkipService —— 无障碍服务由系统开机就绑好, 不需要应用自启。 -->
 
         <service
             android:name=".GuardService"
