@@ -15,8 +15,15 @@
 
 主要功能:
 
-1. **开机/唤醒自启哔哩哔哩** —— 冷启动走开机广播, 从待机唤醒走服务自身的状态检测,
-   两条路都会把 `com.xiaodianshi.tv.yst` 拉到前台并重试到成功。
+0. **不开机自启动(2026-12-19, 机主定)** —— 看护不再在开机/待机唤醒时冒出来:
+   没有 `BOOT_COMPLETED` 接收器, 持久化任务也撤了, 电视开机/唤醒就是普通地停在
+   桌面(CleanYourTV)。之前"开机先撞一道启动页"让大人也没法用电视, 所以整条自启
+   链路(含 199 巡检写唤醒首屏、180 秒反复顶页面)全部拆掉, 详见下面
+   「看护不开机自启动 (2026-12-19)」。
+1. **要看得动画得先打开看护** —— 孩子从桌面点「电视看护」→ 答开机三题 → 认字 →
+   按"我学会啦" → 看护这时才把 `com.xiaodianshi.tv.yst` 拉到前台。
+   他要是直接从桌面点开哔哩哔哩, 由 `AdSkipService`(无障碍服务, 系统开机就绑好,
+   不需要应用自启)看到哔哩哔哩的窗口事件就把看护服务叫回来, 下一拍照常拦。
    **拉起之前会等网络真正连通**, 见下面「为什么要等网络」。
 0. **开机先问三道题(2026-10-02)** —— 每次进入系统第一屏是 `HabitQuizActivity`:
    ① 请问你今天吃完早饭了吗？ ② 请问你刷牙了吗？ ③ 请问现在到上学时间了吗？
@@ -98,6 +105,11 @@
   放大 1.045，`Ui.candyButton/optionCard/attachFocus` 统一处理。
 - **尺寸**：设计稿里的 px 数值 / 2 就是这里的 dp/sp（`Theme.dip` / `Theme.sp`），
   720p 和 1080p 电视上比例一致。
+- **选项卡的字号不写死**（1.2.18 改）：「看字选拼音」那一题的选项是 `xióng` / `shěn`
+  这种拼音，原来是"超过两个字符就 17sp"，三米外看成一个点（机主反馈"拼音的答题卡
+  字体太小"）。现在拼音卡改成横卡（最宽 262dp，按屏宽四等分算），字号用
+  `Ui.fitText` 按卡片实宽实高量出来（上限 78sp、下限 44sp）；单个汉字仍是
+  161dp 大方块 101sp。
 - 界面上的字、按钮逻辑、锁键、计时都没动，只换了画法和排版。
 - 截图：`docs/screenshots/phone/`（手机拍电视）+ `docs/screenshots/2026-12/`
   （720p AVD 实拍：habit / study / quiz / quiz-right / pass / unlock-math / unlock-password）。
@@ -120,7 +132,53 @@ node tools/hanzi/gen-hanzi.mjs     # 6811 个常用字, 约 19MB → APK 里压�
 
 冷门字(家长自己导入的生僻字)没有数据时不显示笔顺块, 只留大字, 不影响认字流程。
 
+笔画多的字(熊 14 画、鹅 12 画)有三个专门的坑, 1.2.18 一起修了:
+
+- **笔画名换成行排**: 原来是一整条 `LinearLayout` 塞进 `HorizontalScrollView`,
+  14 个药丸一千多 dp 直接顶出卡片右边界, 而遥控器滚不动(没有焦点可滚) →
+  改成 `FlowView`, 一行装不下自己换行; 超过 12 画时药丸字号和左右内边距自动收小。
+- **大字按格子实宽缩**: 认字页右边的「熊」以前写死 128sp, 宽字在电视字体里会切边,
+  现在格子给到 190dp 并用 `Ui.fitText` 量真实宽度往回缩(下限 88sp)。
+- **笔顺动画按实际墨迹缩放**: makemeahanzi 的坐标是字体 em 框, 点画会写到 0~1024
+  之外(熊的四点底到 y=-32), 以前按固定 1024 缩放, 笔画会顶出米字格; 现在缩放取
+  「墨迹 ∪ 名义方框」, 墨迹中心对到格子中心。
+
 计时、重试、关机都在后台服务里跑, 前台留给哔哩哔哩。
+
+## 看护不开机自启动 (2026-12-19)
+
+机主原话: "电视看护助手不要设置为开机自启动…电视开机停留在启动界面"。
+以前开机第一屏必是看护(开机广播 + 持久化任务 + 199 巡检写唤醒首屏 + 180 秒反复顶
+页面), 大人想开个电视也得先过一道认字页。现在这些全部拆掉:
+
+| 原来的路 | 现在 |
+|---|---|
+| `BootReceiver` 收 `BOOT_COMPLETED` | 接收器删掉, 清单里连 `RECEIVE_BOOT_COMPLETED` 都不申请了 |
+| `BootJobScheduler` 的持久化一次性任务 2002(`overrideDeadline(0)`, 实测开机 26~50 秒触发) | 删掉。看门狗任务 2001 保留但**不再** `setPersisted`, 重启后不在册 |
+| `GuardService.watchBootPage` 开机 180 秒内反复把看护页顶到前台 | 删掉, 服务不再有"顶页面"这件事 |
+| 待机唤醒识别到之后 `armGate` + 拉起哔哩哔哩 | 只把这一轮计时归零, 画面不动 |
+| 199 巡检把 `settings_startup_source_custom_pkg_key` 写回看护、必要时 `am start` 看护页 | 写回**桌面** `com.gathin.tvhome`; 抢画面那条去掉, 只留补授权 |
+
+电视上的开关(已经这么设了):
+
+```bash
+adb shell settings put system settings_startup_source_custom_pkg_key com.gathin.tvhome
+adb shell cmd jobscheduler cancel com.awen.tvguard 2001   # 清掉旧版遗留的持久化任务
+adb shell cmd jobscheduler cancel com.awen.tvguard 2002
+```
+
+看护什么时候才跑: ① 有人打开它(`MainActivity`); ② 哔哩哔哩出现窗口事件
+(`AdSkipService.wakeGuard` 顺手 `GuardService.start`)。所以计时、额度、到点提示页、
+"按主页键跑掉被抓回"这些**在会话期间照常**, 只是不会再自己冒出来。
+
+代价(知道就好):
+
+- 电视开机后没人打开看护、也没人点开哔哩哔哩时, 199 的巡检**补不起服务**
+  (2001 不在册), 手机 App 的局域网模式(直连电视 `:8799`)这时也连不上 —— 走云端
+  (`tvguard.awen.me`)那条不受影响, 孩子一开电视/一开看护就都活了。
+- 开机时正在放的东西不会被看护接管: 想看动画必须先过看护这一道。
+- 想要"开机先认字再给看", 把上面那条 `settings put` 改回 `com.awen.tvguard`
+  并恢复旧版 APK 即可(git 历史里 `BootStartup.java` / `BootJobScheduler.java`)。
 
 ## 唤醒时不能撞上断网窗口 (关键)
 
@@ -130,23 +188,23 @@ node tools/hanzi/gen-hanzi.mjs     # 6811 个常用字, 约 19MB → APK 里压�
 如果那个应用是哔哩哔哩, 它就会在没网的状态下启动并把"没网"缓存下来, 之后停在
 「加载失败，按OK键重试或检查网络连接」—— 详见 [docs/network-race.md](docs/network-race.md)。
 
-解决办法: **让 ROM 唤醒时拉起的是看护**, 看护等网络稳定就绪后再拉起哔哩哔哩:
+以前的解法是把这一项指向看护(ROM 唤醒先拉看护, 看护等网络稳了再拉哔哩哔哩),
+但那正是"开机停留在启动界面"的来源, 2026-12-19 已按机主要求改成指向**桌面**。
+断网窗口这条改用被动兜: 看护服务被唤醒/被 `AdSkipService` 叫起来之后,
+`GuardService.trackNetwork` 会记下断网窗口, 网络一通就看一眼哔哩哔哩是不是在
+没网的时候起来的, 是就重启它一次:
 
-```bash
-adb shell settings put system settings_startup_source_custom_pkg_key com.awen.tvguard
+```
+ROM 恢复 -> 进桌面(不拉应用) -> 孩子自己点开哔哩哔哩
+        -> 若此刻网络未就绪: 看护把"起来过"记下来, NET_CAPABILITY_VALIDATED
+           连续 3 秒稳定后重启哔哩哔哩一次
 ```
 
-这条只能 adb / 电视自己的设置界面写: 普通应用写 system 设置会被
+这条只能在 adb / 电视自己的设置界面写: 普通应用写 system 设置会被
 `SettingsProvider.enforceRestrictedSystemSettingsMutationForCallingPackage` 挡掉
 (只放行 `Settings.System.PUBLIC_SETTINGS`, targetSdk > 22 直接抛异常), 所以看护
-里只做核对和提示(界面上的「唤醒启动项: 电视看护 ✓」)。
-
-改完的唤醒顺序:
-
-```
-ROM 恢复 -> 拉起 com.awen.tvguard/.MainActivity -> 看护等 NET_CAPABILITY_VALIDATED
-连续 3 秒稳定 -> 拉起哔哩哔哩
-```
+里只做核对和提示(状态页那行现在显示「唤醒启动项: 电视桌面 ✓」, 还指着看护就标红
+提示改回桌面)。
 
 ## 关机阈值
 
@@ -204,11 +262,16 @@ HOME 是系统级按键, 应用只能吞掉自己界面里的按键 (认字页�
 
 ## 这台电视上的四个坑 (都踩过了)
 
+> 2026-12-19 看护取消开机自启动之后, 第 1/4/6 条里的"开机第一屏"相关的坑不再是
+> 待解决问题, 但它们解释了**为什么**这条路在这台 ROM 上必须绕: 记录留着, 别再往回改。
+
 1. **ROM 会禁用第三方的开机接收器。**
    第一次开机收到 BOOT_COMPLETED 后 11 秒, `disabledComponents` 里就出现了
    `com.awen.tvguard.BootReceiver`, 之后再也收不到广播。
    解决: 电视上进「小聚助手 → 权限管理 / 启动管理」(`AppStartManagerActivity`),
    把「电视看护」打开 —— ROM 会写它自己的开机白名单, 之后接收器不再被禁用。
+   (现在看护已不注册 `BootReceiver`, 这一条只作历史保留; 「小聚助手」里那个开关
+   关不关都不影响现在的行为。)
 
 2. **后台启动界面会被 ROM 拦掉, 而且这里的判定跟 targetSdk 无关。**
    一般 Android 10+ 的规则是「targetSdk >= 29 才拦」, 所以最初把 targetSdk 固定
@@ -271,11 +334,12 @@ HOME 是系统级按键, 应用只能吞掉自己界面里的按键 (认字页�
 电视亮屏时它每轮做三件事, 全部幂等:
 
 1. **补授权**: `SYSTEM_ALERT_WINDOW=allow` + `GET_USAGE_STATS=allow`
-   (ROM 开机复位 → 十几秒内补回, 冷启动的看护页和"抓回"都自愈);
+   (ROM 开机复位 → 十几秒内补回, "抓回哔哩哔哩"和到点提示页才起得来);
 2. **写回唤醒启动项**: `settings put system settings_startup_source_custom_pkg_key
-   com.awen.tvguard` (ROM 会按"遥控器最近用过的应用"改写它, 周期写回防漂移);
-3. **巡检前台**: 看护进程被杀就补起 GuardService; 停在系统桌面/别的应用
-   就 `am start` 把看护页拉回前台。
+   com.gathin.tvhome` —— 2026-12-19 起写的是**桌面**而不是看护(看护不再开机自启),
+   ROM 会按"遥控器最近用过的应用"改写它, 周期写回防漂移;
+3. **巡检前台**: 看护进程被杀就用 2001 任务补起 GuardService; **不再** `am start`
+   把看护页顶到前台(那条按机主要求删掉了, 现在只记一行日志)。
 
 ⚠️ 第 3 条里"`am start` 把看护页拉回前台"只在 `keepalive` / `daemon` 下做;
 `keepalive-grant` / `daemon-grant` 是**只补授权、不抢画面**(看护服务被杀照样补起,
