@@ -70,8 +70,9 @@ GRANT_ONLY="${TV_BOOT_CHECK_GRANT_ONLY:-0}"
 
 # 看护/哔哩哔哩的包名, 和 tv-auto-off.sh 用的是同一套
 GUARD_PKG="com.awen.tvguard"
-# 电视的系统主页(CleanYourTV): 2026-12-19 起唤醒/开机首屏写回的是它, 不再是看护
-HOME_PKG="${TV_HOME_PKG:-com.gathin.tvhome}"
+# 电视的系统主页: 2026-12-19 起是 Aerial(app.orchard.tv), 上一任是 CleanYourTV。
+# 开机/唤醒首屏写回的是它, 不是看护(看护已取消自启)。
+HOME_PKG="${TV_HOME_PKG:-app.orchard.tv}"
 BILI_PKG="com.xiaodianshi.tv.yst"
 # 电视切到 HDMI/直播信号源时, 前台就是这个 LiveTvActivity（实测 2026-10-03）。
 # 大人自己切过去看电脑/直播是正常操作, 巡检不去抢（抢了就是"切过去又被拉回来"）。

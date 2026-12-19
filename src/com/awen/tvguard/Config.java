@@ -26,9 +26,13 @@ final class Config {
     /** 海信系统设置里的息屏 Activity, exported 且不要求权限 */
     static final String ACTION_HISENSE_SCREEN_OFF = "com.hisense.action.SCREEN_SHUTDOWN";
 
-    /** CleanYourTV 桌面: 机主指定的系统主页(com.gathin.tvhome) */
-    static final String HOME_LAUNCHER_PACKAGE = "com.gathin.tvhome";
-    static final String HOME_LAUNCHER_ACTIVITY = "com.gathin.tvhome.MainActivity";
+    /** 机主指定的系统主页: 2026-12-19 起换成 Aerial(app.orchard.tv, tvOS 风国产电视桌面) */
+    static final String HOME_LAUNCHER_PACKAGE = "app.orchard.tv";
+    static final String HOME_LAUNCHER_ACTIVITY = "app.orchard.tv.MainActivity";
+
+    /** 上一任桌面 CleanYourTV: Aerial 没装/起不来时的第一兜底 */
+    static final String ALT_LAUNCHER_PACKAGE = "com.gathin.tvhome";
+    static final String ALT_LAUNCHER_ACTIVITY = "com.gathin.tvhome.MainActivity";
 
     /** VIDAA 桌面: CleanYourTV 没装时的兜底 */
     static final String VIDAA_LAUNCHER_PACKAGE = "com.jamdeo.tv.vod";
