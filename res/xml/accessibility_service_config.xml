@@ -6,4 +6,4 @@
     android:canRetrieveWindowContent="true"
     android:description="@string/accessibility_description"
     android:notificationTimeout="200"
-    android:packageNames="com.xiaodianshi.tv.yst,tv.danmaku.bili" />
+    android:packageNames="com.xiaodianshi.tv.yst,tv.danmaku.bili,com.quark.yun.tv" />

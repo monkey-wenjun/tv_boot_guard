@@ -19,6 +19,12 @@ final class Config {
      */
     static final String BILIBILI_PHONE_PACKAGE = "tv.danmaku.bili";
 
+    /**
+     * 夸克网盘 TV 版: 家里也用它放片, 机主 2026-12-20 要求它也计时长、也显示右上角
+     * 那个倒计时角标(原来是"只有进哔哩哔哩才走表", 孩子在夸克里看就完全不设防)。
+     */
+    static final String QUARK_PACKAGE = "com.quark.yun.tv";
+
     /** VIDAA 中间件关机广播, 宿主 TVServices 持有 android.permission.SHUTDOWN */
     static final String ACTION_VIDAA_SHUTDOWN = "com.jamdeo.intent.CAN_TV_API_SHUTDOWN";
     static final String VIDAA_MIDDLEWARE_PACKAGE = "com.jamdeo.tv.service";

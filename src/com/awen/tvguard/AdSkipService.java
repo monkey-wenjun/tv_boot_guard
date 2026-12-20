@@ -61,9 +61,15 @@ public class AdSkipService extends AccessibilityService {
             return;
         }
         CharSequence packageName = event.getPackageName();
-        if (packageName == null
-                || (!Config.BILIBILI_PACKAGE.contentEquals(packageName)
-                && !Config.BILIBILI_PHONE_PACKAGE.contentEquals(packageName))) {
+        if (packageName == null) {
+            return;
+        }
+        boolean bilibili = Config.BILIBILI_PACKAGE.contentEquals(packageName)
+                || Config.BILIBILI_PHONE_PACKAGE.contentEquals(packageName);
+        // 2026-12-20: 夸克网盘也在管控名单里(计时/角标/到点停页), 但它没有启动广告可跳,
+        // 所以在这里只负责"把服务叫回来", 广告检测仍旧只对着哔哩哔哩。
+        boolean watched = bilibili || Config.QUARK_PACKAGE.contentEquals(packageName);
+        if (!watched) {
             return;
         }
         long now = SystemClock.elapsedRealtime();
@@ -72,7 +78,9 @@ public class AdSkipService extends AccessibilityService {
         }
         lastCheckAt = now;
         wakeGuard(now);
-        checkAd(packageName.toString());
+        if (bilibili) {
+            checkAd(packageName.toString());
+        }
     }
 
     /**

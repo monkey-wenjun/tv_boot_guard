@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="accessibility_description">自动跳过哔哩哔哩电视版的启动广告</string>
+    <string name="accessibility_description">自动跳过哔哩哔哩电视版的启动广告；并在哔哩哔哩/夸克网盘打开时把电视看护叫回来计时</string>
 </resources>

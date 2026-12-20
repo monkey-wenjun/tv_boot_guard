@@ -197,6 +197,8 @@ public class GuardService extends Service {
     };
     /** 观看会话进行中: 期间跑去看别的就持续往回拉, 直到待机/关机/手动结束 */
     private boolean watchingSession = false;
+    /** 这一轮会话是在哪个 App 里开的(哔哩哔哩 / 夸克网盘): 只有哔哩哔哩会被"跑掉了抓回来" */
+    private String watchingPackage = null;
     /** 提示页连续顶不回前台的次数 / 对应的前台包 / 兜底流程正在跑 */
     private int holdStruggleTicks = 0;
     private String holdStrugglePackage = null;
@@ -315,6 +317,7 @@ public class GuardService extends Service {
         if (!isInteractive()) {
             standbyTicks++;
             watchingSession = false;
+            watchingPackage = null;
             resetTimer("电视待机, 计时复位");
             return;
         }
@@ -333,6 +336,7 @@ public class GuardService extends Service {
         if (resumedFromStandby) {
             resetTimer("电视从待机唤醒, 计时复位");
             watchingSession = false;
+            watchingPackage = null;
             publishStatus("待机唤醒, 等你自己打开看护");
             return;
         }
@@ -372,17 +376,22 @@ public class GuardService extends Service {
             return;
         }
 
-        // 只有真正进到哔哩哔哩里才计时: 看护自己的页面、VIDAA 桌面、设置界面都不算
-        if (!ForegroundApp.isForeground(this, bilibiliPackage())) {
+        // 只有真正进到"算看电视"的应用里才计时(哔哩哔哩 / 夸克网盘):
+        // 看护自己的页面、桌面、设置界面都不算
+        String foregroundApp = ForegroundApp.currentPackage(this);
+        if (!isWatched(foregroundApp)) {
             bilibiliForegroundSince = 0L;
             // 观看中按主页键之类跑掉了(应用拦不住系统级 HOME): 持续往回拉,
             // 不能拉一次就放弃、任由孩子在桌面/设置里逛。会话时间照走——
             // 逛的每一秒都计入本轮额度, 这是"按主页键没用"的代价。
-            // 例外: 家长解锁放行期间不拉回 —— 他切信号源/用别的应用是正常操作。
+            // 例外: 家长解锁放行期间不拉回 —— 他切信号源/用别的应用是正常操作;
+            //       这一轮是在夸克里开的也不拉回 —— 大人也在用那个 App。
             boolean parentPass = parentPassActive();
-            if (!parentPass && watchingSession && !shuttingDown && now >= nextPullBackAtElapsed
+            boolean pullBackApplies = !Config.QUARK_PACKAGE.equals(watchingPackage);
+            if (!parentPass && pullBackApplies && watchingSession && !shuttingDown
+                    && now >= nextPullBackAtElapsed
                     && !BilibiliLauncher.isRunning()) {
-                String foreground = ForegroundApp.currentPackage(this);
+                String foreground = foregroundApp;
                 if (foreground != null && !Config.PACKAGE_NAME.equals(foreground)) {
                     Log.i(Config.TAG, "观看中跑去看别的(" + foreground + "), 拉回哔哩哔哩");
                     nextPullBackAtElapsed = now + PULL_BACK_COOLDOWN_MS;
@@ -393,10 +402,11 @@ public class GuardService extends Service {
                         }
                     });
                 }
-            } else if ((!watchingSession || parentPass) && countingSince != 0) {
-                resetTimer("离开哔哩哔哩, 暂停计时");
+            } else if ((!watchingSession || parentPass || !pullBackApplies)
+                    && countingSince != 0) {
+                resetTimer("离开观看应用, 暂停计时");
             }
-            publishStatus("未在哔哩哔哩, 不计时");
+            publishStatus("不在哔哩哔哩/夸克里, 不计时");
             return;
         }
 
@@ -418,12 +428,18 @@ public class GuardService extends Service {
             startCounting(now);
         }
         watchingSession = true;
-        if (bilibiliForegroundSince == 0L) {
-            bilibiliForegroundSince = now;
-        }
-        // 站得住才解除冷却, 否则冷启动期间的一两次"回到前台"会让拉回循环起来
-        if (now - bilibiliForegroundSince >= PULL_BACK_STABLE_MS) {
-            nextPullBackAtElapsed = 0L;
+        watchingPackage = foregroundApp;
+        if (bilibiliPackage().equals(foregroundApp)) {
+            if (bilibiliForegroundSince == 0L) {
+                bilibiliForegroundSince = now;
+            }
+            // 站得住才解除冷却, 否则冷启动期间的一两次"回到前台"会让拉回循环起来
+            if (now - bilibiliForegroundSince >= PULL_BACK_STABLE_MS) {
+                nextPullBackAtElapsed = 0L;
+            }
+        } else {
+            // 夸克里不抓画面, 稳定期那套不适用
+            bilibiliForegroundSince = 0L;
         }
         long awakeMs = now - countingSince;
         long limitMs = Prefs.limitMinutes(this) * 60_000L;
@@ -614,6 +630,7 @@ public class GuardService extends Service {
         holdStrugglePackage = null;
         holdResortRunning = false;
         watchingSession = false;
+        watchingPackage = null;
         // 拉起流程要是还在跑, 会把提示页顶掉, 先取消
         BilibiliLauncher.cancel();
         if (reason == BLOCK_SESSION) {
@@ -669,7 +686,7 @@ public class GuardService extends Service {
                     ? holdStruggleTicks + 1 : 1;
             holdStrugglePackage = foreground;
             if (holdStruggleTicks >= HOLD_RESORT_AFTER_TICKS && !holdResortRunning
-                    && foreground.equals(BilibiliLauncher.targetPackage(this))) {
+                    && isWatched(foreground)) {
                 Log.i(Config.TAG, "提示页连续 " + holdStruggleTicks + " 次顶不回来(现在是 "
                         + foreground + "), 改走回桌面杀掉播放器再挂");
                 forceHoldNotice(foreground);
@@ -751,6 +768,7 @@ public class GuardService extends Service {
         held = false;
         shuttingDown = true;
         watchingSession = false;
+        watchingPackage = null;
         BilibiliLauncher.cancel();
         Log.i(Config.TAG, "倒计时结束, 开始关机");
         publishStatus("正在关机…");
@@ -795,6 +813,7 @@ public class GuardService extends Service {
         }
         shuttingDown = true;
         watchingSession = false;
+        watchingPackage = null;
         // 拉起流程要是还在跑, 会把提示页顶掉, 先取消
         BilibiliLauncher.cancel();
         if (reason == BLOCK_SESSION) {
@@ -884,6 +903,7 @@ public class GuardService extends Service {
                     NoticeActivity.hide();
                     resetTimer("重新计时");
                     watchingSession = false;
+                    watchingPackage = null;
                     shuttingDown = false;
                     return;
                 }
@@ -1125,6 +1145,25 @@ public class GuardService extends Service {
     /** 这台设备上该拉起的哔哩哔哩: 电视版优先, 手机上没装电视版就用手机版兜底 */
     private String bilibiliPackage() {
         return BilibiliLauncher.targetPackage(this);
+    }
+
+    /**
+     * 这个前台应用算不算"在看电视"。
+     *
+     * 2026-12-20 机主反馈"之前的倒计时不显示": 孩子是在**夸克网盘**里看片, 而原来
+     * 只有哔哩哔哩会走计时, 服务连醒都不醒(谁去夸克叫它? 没人), 于是既没角标也不设防。
+     * 现在夸克和哔哩哔哩一样计入单次/每日额度、一样挂倒计时角标、到点一样停提示页。
+     *
+     * 区别只在"抢画面": 跑掉了往回拉的只有哔哩哔哩 —— 夸克是大人也在用的 App,
+     * 从夸克里抢画面太讨厌(同 2026-10-10「切信号源被拉回」那次的教训)。
+     */
+    private boolean isWatched(String packageName) {
+        if (packageName == null) {
+            return false;
+        }
+        return packageName.equals(bilibiliPackage())
+                || Config.QUARK_PACKAGE.equals(packageName)
+                || Config.BILIBILI_PHONE_PACKAGE.equals(packageName);
     }
 
     private void createNotificationChannel() {
