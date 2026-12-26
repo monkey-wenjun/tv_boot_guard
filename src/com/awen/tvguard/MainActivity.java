@@ -1064,7 +1064,32 @@ public class MainActivity extends Activity {
         Log.i(Config.TAG, "孩子认完了今天的字: " + StudyWords.today(this));
         hideGate();
         refreshStatusText();
-        BilibiliLauncher.launchDelayed(this);
+        String target = Prefs.gateReturnPackage(this);
+        Prefs.setGateReturnPackage(this, "");
+        if (Config.QUARK_PACKAGE.equals(target) || Config.TENCENT_PACKAGE.equals(target)) {
+            Log.i(Config.TAG, "认字通过, 回到 " + target);
+            launchAppPackage(target);
+        } else {
+            BilibiliLauncher.launchDelayed(this);
+        }
+    }
+
+    /** 认完字后回到触发门禁的 App(夸克/腾讯视频); 找不到入口就退回拉哔哩哔哩。 */
+    private void launchAppPackage(String packageName) {
+        Intent intent = getPackageManager().getLaunchIntentForPackage(packageName);
+        if (intent == null) {
+            Log.w(Config.TAG, "找不到 " + packageName + " 的启动入口, 改拉哔哩哔哩");
+            BilibiliLauncher.launchDelayed(this);
+            return;
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(intent);
+            Log.i(Config.TAG, "已拉起 " + packageName);
+        } catch (Exception e) {
+            Log.w(Config.TAG, "拉起 " + packageName + " 失败, 改拉哔哩哔哩", e);
+            BilibiliLauncher.launchDelayed(this);
+        }
     }
 
     /**

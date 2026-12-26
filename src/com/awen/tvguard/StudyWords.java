@@ -154,6 +154,8 @@ final class StudyWords {
      */
     static void armGate(Context context) {
         Prefs.setStudyGatePending(context, !learnedToday(context));
+        // 手动从桌面打开看护: 认完后没有特定要返回的 App, 清掉上一轮留下的目标
+        Prefs.setGateReturnPackage(context, "");
         // 认字页前面还有开机问答(早饭/刷牙/上学时间), 一起重新武装: 没认过的日子仍是
         // "先答题 -> 再认字 -> 才放行"(见 HabitQuizActivity, 按各自时间点裁题)
         Prefs.setHabitPending(context, true);

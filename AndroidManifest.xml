@@ -28,6 +28,8 @@
         <package android:name="tv.danmaku.bili" />
         <!-- 夸克网盘也在计时名单里(到点顶不回提示页时要能杀掉它的后台进程) -->
         <package android:name="com.quark.yun.tv" />
+        <!-- 腾讯视频纳入认字门禁: 认完字要能回到它 -->
+        <package android:name="com.ktcp.video" />
         <!-- 家长入口要显式点名桌面: Aerial(现)和 CleanYourTV(上一任) -->
         <package android:name="app.orchard.tv" />
         <package android:name="com.gathin.tvhome" />

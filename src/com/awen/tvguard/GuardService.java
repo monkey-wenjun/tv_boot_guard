@@ -342,7 +342,8 @@ public class GuardService extends Service {
         }
 
         // 认字页摆着的时候: 这段时间不算看电视, 也不触发关机。
-        // 每次进入系统都会重新武装(见上), 所以"当天认过"也要再按一次按钮才放行。
+        // 当天还没认字时, 打开哔哩哔哩 / 夸克网盘 / 腾讯视频 都要先过认字页
+        // (2026-12-26 机主把腾讯视频和夸克也纳入了认字门禁); 桌面/设置/其他 App 不拦。
         if (StudyWords.gatePending(this)) {
             if (countingSince != 0) {
                 resetTimer("在认字, 暂停计时");
@@ -353,19 +354,10 @@ public class GuardService extends Service {
                 // 放行结束后 gatePending 仍是 true, 下一轮自然会把认字页摆回来。
                 return;
             }
-            // 认字页可能被主页键顶掉(应用拦不住系统级 HOME), 跑去看别的就拉回来
-            String foreground = ForegroundApp.currentPackage(this);
-            if (!Config.PACKAGE_NAME.equals(foreground)
-                    && !bilibiliPackage().equals(foreground)) {
-                Log.i(Config.TAG, "还没认字就跑去看别的(" + foreground + "), 拉回认字页");
-                pullBackSoon(new Runnable() {
-                    @Override
-                    public void run() {
-                        MainActivity.bringUp(GuardService.this);
-                    }
-                });
-            } else if (bilibiliPackage().equals(foreground)) {
-                Log.i(Config.TAG, "还没认今天的字, 把认字页叫到前面");
+            final String foreground = ForegroundApp.currentPackage(this);
+            if (isGateApp(foreground)) {
+                Log.i(Config.TAG, "还没认今天的字, " + foreground + " 要先过认字页");
+                Prefs.setGateReturnPackage(this, foreground);
                 pullBackSoon(new Runnable() {
                     @Override
                     public void run() {
@@ -1164,6 +1156,19 @@ public class GuardService extends Service {
         return packageName.equals(bilibiliPackage())
                 || Config.QUARK_PACKAGE.equals(packageName)
                 || Config.BILIBILI_PHONE_PACKAGE.equals(packageName);
+    }
+
+    /**
+     * 受认字门禁约束的 App: 哔哩哔哩(电视版/手机版)、夸克网盘、腾讯视频。
+     *
+     * 只负责"先认今天的字": 腾讯视频暂不参与计时/到点停页(机主 2026-12-26 只要求
+     * 把它纳入认字门禁), 夸克则另外还在 isWatched() 里计时。
+     */
+    private boolean isGateApp(String packageName) {
+        if (packageName == null) {
+            return false;
+        }
+        return isWatched(packageName) || Config.TENCENT_PACKAGE.equals(packageName);
     }
 
     private void createNotificationChannel() {

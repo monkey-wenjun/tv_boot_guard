@@ -22,8 +22,12 @@ final class Config {
     /**
      * 夸克网盘 TV 版: 家里也用它放片, 机主 2026-12-20 要求它也计时长、也显示右上角
      * 那个倒计时角标(原来是"只有进哔哩哔哩才走表", 孩子在夸克里看就完全不设防)。
+     * 2026-12-26 机主又要求把它纳入认字门禁(开夸克也要先认今天的字)。
      */
     static final String QUARK_PACKAGE = "com.quark.yun.tv";
+
+    /** 腾讯视频 TV 版(云视听极光): 2026-12-26 机主把它纳入认字门禁(只认字, 暂不计时)。 */
+    static final String TENCENT_PACKAGE = "com.ktcp.video";
 
     /** VIDAA 中间件关机广播, 宿主 TVServices 持有 android.permission.SHUTDOWN */
     static final String ACTION_VIDAA_SHUTDOWN = "com.jamdeo.intent.CAN_TV_API_SHUTDOWN";
@@ -71,6 +75,8 @@ final class Config {
      * 孩子按了"我学会啦"才置 false。见 {@link StudyWords#gatePending}。
      */
     static final String KEY_STUDY_GATE_PENDING = "study_gate_pending";
+    /** 认字页是哪个被门禁的 App 触发的 (认完后回到它, 不再一律去哔哩哔哩) */
+    static final String KEY_GATE_RETURN_PACKAGE = "gate_return_package";
     /**
      * 开机问答(早饭/刷牙/上学时间三题)还没过: 和认字页一样, 每次进入系统重新置 true,
      * 三题都答"是"才置 false。见 {@link HabitQuizActivity} 与 {@link StudyWords#armGate}。

@@ -158,6 +158,7 @@ final class BilibiliLauncher {
             if (!gateShown) {
                 gateShown = true;
                 Log.i(Config.TAG, "今天的字(" + StudyWords.today(context) + ")这一轮还没过, 先显示认字页");
+                Prefs.setGateReturnPackage(context, targetPackage(context));
                 Intent gate = new Intent(context, MainActivity.class);
                 gate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 try {

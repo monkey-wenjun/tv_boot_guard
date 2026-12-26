@@ -164,6 +164,17 @@ final class Prefs {
         prefs(context).edit().putBoolean(Config.KEY_STUDY_GATE_PENDING, pending).apply();
     }
 
+    /** 触发认字页的包名(认完后回到这个 App) */
+    static String gateReturnPackage(Context context) {
+        return prefs(context).getString(Config.KEY_GATE_RETURN_PACKAGE, "");
+    }
+
+    static void setGateReturnPackage(Context context, String packageName) {
+        prefs(context).edit()
+                .putString(Config.KEY_GATE_RETURN_PACKAGE, packageName == null ? "" : packageName)
+                .apply();
+    }
+
     /** 开机问答(早饭/刷牙/上学时间)还没过 */
     static boolean habitPending(Context context) {
         return prefs(context).getBoolean(Config.KEY_HABIT_PENDING, false);
